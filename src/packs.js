@@ -163,6 +163,26 @@ function measure(buf) {
     return { floor: +floor.toFixed(4), height: +height.toFixed(4) };
   } catch { return null; }
 }
+// The "Make your own pet" window sends finished frames: { name, frames: { idle: [{ png, ms? }], walk_left: [...], ... } }.
+// They are square PNGs it drew itself; here they go through the same checks as a folder of pictures.
+const MAKER = ['idle', 'walk_left', 'walk_right', 'thinking', 'working', 'attention', 'celebrating'], MAKER_MAX = 12;
+async function makeFrom(dir, v) {
+  const obj = o => o && typeof o === 'object' && !Array.isArray(o);
+  if (!obj(v) || !obj(v.frames)) bad('Nothing to make.');
+  const name = String(v.name || '').replace(/[\u0000-\u001f]/g, '').trim().slice(0, 60) || 'My pet', files = new Map(), ms = {}; let total = 0;
+  for (const [a, list] of Object.entries(v.frames)) {
+    if (!MAKER.includes(a) || !Array.isArray(list)) bad(`"${a}" is not something a pet can do.`);
+    if (list.length > MAKER_MAX) bad(`${a} has more than ${MAKER_MAX} pictures.`);
+    list.forEach((f, i) => { const b = Buffer.from(f && f.png || []); total += b.length; if (b.length > MAX_FILE || total > MAX_TOTAL) bad('Those pictures are too large.'); files.set(`${a}/${i + 1}.png`, b); });
+    if (list.length && list.every(f => Number.isFinite(f.ms))) ms[a] = list.map(f => Math.min(10000, Math.max(MIN_MS, Math.round(f.ms))));
+  }
+  if (!v.frames.idle || !v.frames.idle.length) bad('Add a picture of your pet first.');
+  const made = make(files, name), taken = new Set(list(dir).map(p => p.id)); let id = made.pack.id === 'my_character' ? 'my_pet' : made.pack.id;
+  for (let n = 2; taken.has(id); n++) id = `${made.pack.id.slice(0, 36)}_${n}`; // a new pet never replaces another one
+  made.pack.id = id; made.pack.name = name;
+  for (const [a, t] of Object.entries(ms)) made.pack.animations[a].frames.forEach((f, i) => { f[1] = t[i]; }); // an animated GIF keeps its own timing
+  check(made.pack); return install(dir, made.pack, made.write);
+}
 function exportZip(dir, id, to) { // the pack as ThatLev's app and DeskPal take it: a folder with pack.json and its pictures
   const p = list(dir).find(q => q.id === id); if (!p) bad('That character is not installed.');
   const out = { [`${p.id}/pack.json`]: Buffer.from(JSON.stringify(p.json, null, 1)) };
@@ -170,4 +190,4 @@ function exportZip(dir, id, to) { // the pack as ThatLev's app and DeskPal take 
   fs.writeFileSync(to, require('fflate').zipSync(out, { level: 0 })); return to;
 }
 function remove(dir, id) { const p = list(dir).find(q => q.id === id); if (p) fs.rmSync(p.dir, { recursive: true, force: true }); }
-module.exports = { list, load, add, remove, check, exportZip, measure };
+module.exports = { list, load, add, makeFrom, remove, check, exportZip, measure };

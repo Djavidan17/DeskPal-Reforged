@@ -126,6 +126,19 @@ test('make a character: clear refusals', async () => {
   await no({ 'idle_stand.png': pngOf(512, 400) }, /must be square/); await no({ 'idle_stand.png': poseBuf('idle_stand'), 'fall.png': pngOf(256, 256) }, /same size/);
   await no({ 'idle_stand.png': Buffer.from('not a png') }, /not a real PNG/); assert(!fs.existsSync(P) || !fs.readdirSync(P).length);
 });
+test('make your own pet: frames from the maker window', async () => {
+  const P = tmpd() + '/packs', fr = (n, ms) => ({ png: poseBuf(n), ...(ms ? { ms } : {}) });
+  const r = await Packs.makeFrom(P, { name: 'Biscuit', frames: { idle: [fr('idle_stand', 90), fr('idle_blink', 120)], walk_left: [1, 2, 3, 4].map(i => fr('walk_l_' + (i % 3 + 1), 150)), walk_right: [1, 2, 3, 4].map(i => fr('walk_r_' + (i % 3 + 1), 150)), thinking: [fr('thinking_1'), fr('thinking_2')] } });
+  assert.deepEqual(r, { id: 'biscuit', name: 'Biscuit', updated: false });
+  const j = Packs.list(P)[0].json; assert.deepEqual(j.animations.idle.frames, [['idle_f1', 90], ['idle_f2', 120]]); assert.equal(j.animations.walk_right.frames.length, 4); assert.equal(j.poses.thinking_1.file, 'poses/thinking_f1.png');
+  wanderOk(Packs.load(P, 'biscuit'));
+  const again = await Packs.makeFrom(P, { name: 'Biscuit', frames: { idle: [fr('idle_stand')] } }); assert.equal(again.id, 'biscuit_2'); // never replaces another pet
+  assert.equal((await Packs.makeFrom(P, { name: '  ', frames: { idle: [fr('idle_stand')] } })).name, 'My pet');
+  await assert.rejects(Packs.makeFrom(P, { name: 'x', frames: { thinking: [fr('thinking_1')] } }), /picture of your pet/);
+  await assert.rejects(Packs.makeFrom(P, { name: 'x', frames: { idle: [fr('idle_stand')], climb: [fr('climb_1')] } }), /not something/);
+  await assert.rejects(Packs.makeFrom(P, { name: 'x', frames: { idle: Array(13).fill(fr('idle_stand')) } }), /more than 12/);
+  await assert.rejects(Packs.makeFrom(P, { name: 'x', frames: { idle: [{ png: Buffer.from('nope') }] } }), /not a real PNG/);
+});
 test('characters: a folder with a pack.json, and export to .zip and back', async () => {
   const d = tmpd(), P = d + '/packs', f = packFiles(); await Packs.add(P, folder(f, 'unzipped'));
   assert.equal(Packs.load(P, 'opus56').pack.name, 'Opus 5.6'); const z = Packs.exportZip(P, 'opus56', d + '/out.zip');
