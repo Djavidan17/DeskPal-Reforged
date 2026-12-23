@@ -1,0 +1,212 @@
+const { app, BrowserWindow, Tray, Menu, screen, ipcMain, shell, nativeImage, dialog } = require('electron');
+const fs = require('fs'), path = require('path'), net = require('net'), http = require('http'), os = require('os');
+const { spawn, execFileSync } = require('child_process');
+const { Agents } = require('./agents'); const CS = require('./claude-settings');
+
+const WIN = process.platform === 'win32', PORT = +process.env.DESKPAL_PORT || 47655;
+if (process.env.DESKPAL_DATA) app.setPath('userData', process.env.DESKPAL_DATA);
+const DATA = app.getPath('userData'), RES = app.isPackaged ? process.resourcesPath : path.join(__dirname, '..');
+const exe = n => n + (WIN ? '.exe' : '');
+const BIN = app.isPackaged ? path.join(RES, 'bin') : path.join(RES, 'build/bin');
+const HOOK = path.join(DATA, 'bin', exe('deskpal-hook'));
+
+// The uninstaller calls this so Claude Code is not left with a hook that no longer exists.
+if (process.argv.includes('--disconnect')) { try { CS.disconnect(); } catch {} app.exit(0); }
+else if (!app.requestSingleInstanceLock()) app.exit(0);
+else start();
+
+function start() {
+  const DEFAULTS = { size: 1, wander: true, bubbles: true, follow: false, fade: true, desktop: true, energy: true, pack: 'opus55', welcomed: false, x: null };
+  const cfgFile = path.join(DATA, 'settings.json');
+  let cfg = { ...DEFAULTS }; try { cfg = { ...DEFAULTS, ...JSON.parse(fs.readFileSync(cfgFile, 'utf8')) }; } catch {}
+  const save = () => { fs.mkdirSync(DATA, { recursive: true }); fs.writeFileSync(cfgFile + '.tmp', JSON.stringify(cfg, null, 2)); fs.renameSync(cfgFile + '.tmp', cfgFile); };
+  const agents = new Agents(); let pet, hub, tray, hiddenByUser = false, faded = false, extSeen = 0, desk = { present: false }, usage = null, quitting = false;
+  app.setAppUserModelId('app.deskpal');
+
+  // ---- characters ----
+  const BUILTIN = path.join(__dirname, 'pack'), PACKS = path.join(DATA, 'packs');
+  function packs() {
+    const out = [];
+    for (const root of [BUILTIN, PACKS]) { let ds = []; try { ds = fs.readdirSync(root); } catch {}
+      for (const d of ds) { try { const p = JSON.parse(fs.readFileSync(path.join(root, d, 'pack.json'), 'utf8')); if (p.format === 'thatpet-pack/1' && p.animations.idle && /^[a-z0-9_-]+$/.test(p.id) && !out.some(o => o.id === p.id)) out.push({ id: p.id, name: String(p.name || p.id), dir: path.join(root, d), json: p }); } catch {} } }
+    return out;
+  }
+  function loadPack(id) {
+    const all = packs(), p = all.find(q => q.id === id) || all[0], std = all[0].json.animations, img = {};
+    for (const [k, v] of Object.entries(p.json.poses)) { const f = path.resolve(p.dir, v.file); if (f.startsWith(p.dir + path.sep) && /\.png$/i.test(f)) img[k] = fs.readFileSync(f); }
+    for (const [k, a] of Object.entries(std)) if (!p.json.animations[k] && a.frames.every(f => img[f[0]])) p.json.animations[k] = a;
+    for (const k of Object.keys(p.json.animations)) if (k[0] === '_' || !p.json.animations[k].frames?.length || !p.json.animations[k].frames.every(f => img[f[0]] && f[1] > 0)) delete p.json.animations[k];
+    return { pack: p.json, img };
+  }
+
+  // ---- pet window ----
+  const areas = () => screen.getAllDisplays().map(d => d.workArea);
+  const send = (ch, v) => { if (pet && !pet.isDestroyed()) pet.webContents.send(ch, v); };
+  function createPet() {
+    pet = new BrowserWindow({ width: 260, height: 290, x: -4000, y: -4000, show: false, frame: false, transparent: true, resizable: false, movable: false, minimizable: false, maximizable: false, fullscreenable: false,
+      skipTaskbar: true, alwaysOnTop: true, focusable: false, hasShadow: false, title: 'DeskPal', icon: path.join(__dirname, 'icon.png'), type: process.platform === 'linux' ? 'notification' : undefined,
+      webPreferences: { preload: path.join(__dirname, 'preload.js'), backgroundThrottling: false, sandbox: true } });
+    pet.setAlwaysOnTop(true, 'screen-saver'); pet.setIgnoreMouseEvents(true); pet.setVisibleOnAllWorkspaces(true);
+    pet.webContents.on('will-navigate', e => e.preventDefault()); pet.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+    pet.webContents.on('render-process-gone', () => { if (!quitting) { pet.destroy(); createPet(); } });
+    pet.loadFile(path.join(__dirname, 'pet.html'));
+  }
+  const show = () => { if (!pet || pet.isDestroyed()) return; faded = false; send('fade', false); if (!hiddenByUser && !pet.isVisible()) pet.showInactive(); };
+  const setHidden = h => { hiddenByUser = h; if (h) pet.hide(); else show(); buildTray(); };
+  let dragging = false, over = false;
+  setInterval(() => { // tells the pet where the mouse is, so clicks beside her pass through to other windows
+    if (!pet || pet.isDestroyed() || !pet.isVisible() || dragging) return;
+    const c = screen.getCursorScreenPoint(), b = pet.getBounds(), inside = c.x >= b.x && c.y >= b.y && c.x < b.x + b.width && c.y < b.y + b.height;
+    if (inside || over) send('cursor', { x: c.x - b.x, y: c.y - b.y, inside }); over = inside;
+  }, 40);
+  let dragTimer;
+  const fromPet = e => pet && e.sender === pet.webContents, fromHub = e => hub && !hub.isDestroyed() && e.sender === hub.webContents;
+  ipcMain.handle('pet:init', e => fromPet(e) && { ...loadPack(cfg.pack), cfg, displays: areas(), tired: isTired() });
+  ipcMain.on('pet:ready', e => { if (!fromPet(e)) return; show(); const t = agents.top(); send('agent', t ? { state: t.state, label: t.label, project: t.project } : { state: 'idle' }); });
+  ipcMain.on('pet:move', (e, r) => { if (fromPet(e) && [r.x, r.y, r.w, r.h].every(Number.isFinite)) { pet.setBounds({ x: Math.round(r.x), y: Math.round(r.y), width: Math.round(r.w), height: Math.round(r.h) }); } });
+  ipcMain.on('pet:hit', (e, on) => { if (fromPet(e)) pet.setIgnoreMouseEvents(!on); });
+  ipcMain.on('pet:drag', (e, on) => { if (!fromPet(e)) return; dragging = on; clearInterval(dragTimer); if (on) { const f = () => send('dragpos', screen.getCursorScreenPoint()); f(); dragTimer = setInterval(f, 10); } });
+  ipcMain.on('pet:click', e => { if (fromPet(e)) jump(); });
+  ipcMain.on('pet:menu', e => { if (fromPet(e)) menu().popup({ window: pet }); });
+  ipcMain.on('pet:faded', e => { if (fromPet(e) && faded) pet.hide(); });
+  ipcMain.on('pet:place', (e, x) => { if (fromPet(e) && Number.isFinite(x)) { cfg.x = Math.round(x); save(); } });
+
+  // ---- jump back to whoever needs you ----
+  let waiters = [], jumped = null;
+  const watchExe = path.join(BIN, 'deskpal-watch.exe');
+  function jump() {
+    const s = agents.top(); let hit = false;
+    if (s) {
+      if (s.source === 'chat' && s.tab) { hit = true; const go = () => { waiters.splice(0).forEach(r => r({ focus: s.tab })); }; if (WIN) spawn(watchExe, ['focus', 'any'], { windowsHide: true }).on('close', go).on('error', go); else go(); }
+      else if (s.hwnd) { hit = true; if (WIN) spawn(watchExe, ['focus', String(s.hwnd)], { windowsHide: true }).on('error', () => {}); }
+    }
+    jumped = { source: s && s.source, hwnd: s && s.hwnd, hit };
+    if (!s || s.state === 'idle') send('pat');
+  }
+
+  // ---- events in: Claude Code hooks (local pipe) ----
+  const user = os.userInfo().username; let h = 2166136261; for (const b of Buffer.from(user)) { h ^= b; h = Math.imul(h, 16777619) >>> 0; }
+  const PIPE = WIN ? `\\\\.\\pipe\\deskpal-${h.toString(16).padStart(8, '0')}` : process.env.DESKPAL_SOCK || `/tmp/deskpal-${process.getuid()}.sock`;
+  const pipe = net.createServer(c => {
+    const parts = []; let n = 0; c.setTimeout(8000, () => c.destroy()); c.on('error', () => {});
+    c.on('data', d => { n += d.length; if (n > 64e6) c.destroy(); else parts.push(d); });
+    c.on('end', () => {
+      try {
+        const buf = Buffer.concat(parts), i = buf.indexOf(10), head = JSON.parse(buf.subarray(0, i).toString()), body = JSON.parse(buf.subarray(i + 1).toString());
+        if (head.ev === 'statusline') return onUsage(body.rate_limits);
+        agents.hook({ ...body, hwnd: head.hwnd || undefined, hook_event_name: body.hook_event_name || head.ev });
+      } catch {}
+    });
+  });
+  if (!WIN) try { fs.unlinkSync(PIPE); } catch {}
+  pipe.on('error', e => console.error('pipe', e.message)); pipe.listen(PIPE);
+
+  // ---- events in: claude.ai extension (loopback only, our extension only) ----
+  const EXT = 'chrome-extension://' + require('./extension-id.json');
+  let portError = null;
+  const server = http.createServer((q, r) => {
+    const end = (c, o) => { r.writeHead(c, { 'content-type': 'application/json' }); r.end(JSON.stringify(o)); };
+    if (q.method !== 'POST' || q.headers.origin !== EXT || q.headers.host !== `127.0.0.1:${PORT}`) return end(403, {});
+    let b = ''; q.on('data', d => { b += d; if (b.length > 4096) q.destroy(); });
+    q.on('end', () => {
+      const first = Date.now() - extSeen > 45000; extSeen = Date.now(); if (first) hubState();
+      if (q.url === '/wait') { let t; const f = o => { clearTimeout(t); waiters = waiters.filter(x => x !== f); if (!r.writableEnded) end(200, o); }; t = setTimeout(() => f({}), 20000); waiters.push(f); r.on('close', () => { clearTimeout(t); waiters = waiters.filter(x => x !== f); }); return; }
+      if (q.url !== '/chat') return end(404, {});
+      try { const m = JSON.parse(b); agents.chat(m); const s = agents.sessions.get('chat:' + m.session); if (s && Number.isInteger(m.tab)) s.tab = m.tab; end(200, {}); } catch { end(400, {}); }
+    });
+  });
+  server.on('error', e => { portError = e.code; hubState(); }); server.listen(PORT, '127.0.0.1');
+
+  // ---- events in: Claude desktop app (Windows accessibility API) ----
+  let watcher;
+  function watchDesktop() {
+    if (!WIN || !cfg.desktop || watcher || quitting) return;
+    let labels = { stop: ['Stop response', 'Stop generating', 'Stop Claude', 'Stop'], ask: ['Allow once', 'Always allow', 'Allow for this chat'] };
+    const lf = path.join(DATA, 'desktop-labels.json'); // editable, for other interface languages
+    try { labels = { ...labels, ...JSON.parse(fs.readFileSync(lf, 'utf8')) }; } catch { try { fs.mkdirSync(DATA, { recursive: true }); if (!fs.existsSync(lf)) fs.writeFileSync(lf, JSON.stringify(labels, null, 2)); } catch {} }
+    const w = watcher = spawn(watchExe, ['watch', labels.stop.join(';'), labels.ask.join(';')], { windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] }); let buf = '';
+    w.stdout.on('data', d => { buf += d; for (let i; (i = buf.indexOf('\n')) >= 0; buf = buf.slice(i + 1)) try { const m = JSON.parse(buf.slice(0, i)); if (m.error) { desk = { present: false, error: m.error }; hubState(); continue; } const ch = m.present !== desk.present || m.blocked !== desk.blocked; desk = m; if (!m.blocked) agents.desktop(m); if (ch) hubState(); } catch {} });
+    w.on('error', () => {}); w.stdin.on('error', () => {});
+    w.on('close', () => { if (watcher === w) watcher = null; agents.desktop(null); if (!quitting) setTimeout(watchDesktop, 15000); });
+  }
+  function stopWatch() { const w = watcher; watcher = null; if (w) w.stdin.end(); desk = { present: false }; agents.desktop(null); }
+
+  // ---- energy ----
+  function onUsage(r) { if (!r) return; usage = { h5: r.five_hour, d7: r.seven_day }; send('tired', isTired()); }
+  function isTired() { const now = Date.now() / 1000, low = (w, k) => !!w && w.used_percentage >= k && (!w.resets_at || w.resets_at > now); return !!(cfg.energy && usage && (low(usage.h5, 85) || low(usage.d7, 90))); }
+
+  // ---- state out ----
+  agents.on('state', s => { if (s.state !== 'idle') show(); send('agent', s); });
+  agents.on('pulse', (name, s) => { show(); send('pulse', { name, project: s && s.project }); });
+  agents.on('sessionStarted', () => show());
+  agents.on('lastSessionEnded', () => { if (cfg.fade && Date.now() - extSeen > 60000 && !desk.present) { faded = true; send('fade', true); } });
+  setInterval(() => agents.sweep(), 1000); setInterval(() => send('tired', isTired()), 60000);
+  let awayT = 0; setInterval(() => { if (!cfg.follow || dragging) return; const c = screen.getCursorScreenPoint(), a = screen.getDisplayNearestPoint(c).workArea, b = pet.getBounds(), p = screen.getDisplayMatching(b).workArea; if (a.x === p.x && a.y === p.y) awayT = 0; else if (++awayT >= 6) { awayT = 0; send('teleport', a); } }, 1000);
+
+  // ---- Claude Code connection ----
+  function installHook() { fs.mkdirSync(path.dirname(HOOK), { recursive: true }); const src = path.join(BIN, exe('deskpal-hook')); try { fs.copyFileSync(src, HOOK); } catch (e) { if (!fs.existsSync(HOOK)) throw e; } if (!WIN) fs.chmodSync(HOOK, 0o755); }
+  const spaceless = p => { if (WIN && /\s/.test(p)) try { return execFileSync(watchExe, ['short', p], { windowsHide: true }).toString(); } catch {} return p; };
+  function setUsage(on) { if (on) { installHook(); CS.connectUsage(spaceless(HOOK).replace(/deskpa~\d+\.exe$/i, 'deskpal-hook.exe')); } else CS.disconnectUsage(); }
+  function extensionDir() { // unpacked copy outside the app folder, so updates do not break the browser's reference
+    const to = path.join(DATA, 'browser-extension'); fs.cpSync(path.join(RES, 'extension'), to, { recursive: true }); return to;
+  }
+
+  // ---- welcome / settings window ----
+  const state = () => ({ cfg, platform: process.platform, version: app.getVersion(), code: CS.status(), codeSeen: agents.lastCode, ext: Date.now() - extSeen < 45000, portError, desk, usage, packs: packs().map(({ id, name }) => ({ id, name })), login: app.getLoginItemSettings().openAtLogin });
+  function hubState() { if (hub && !hub.isDestroyed()) hub.webContents.send('state', state()); }
+  function openHub(page) {
+    if (hub && !hub.isDestroyed()) { hub.show(); hub.focus(); hub.webContents.send('page', page); return; }
+    hub = new BrowserWindow({ width: 760, height: 660, minWidth: 560, minHeight: 480, show: false, title: 'DeskPal', backgroundColor: '#1e1e1e', autoHideMenuBar: true, icon: path.join(__dirname, 'icon.png'), webPreferences: { preload: path.join(__dirname, 'preload.js'), sandbox: true } });
+    hub.setMenu(null); hub.webContents.on('will-navigate', e => e.preventDefault()); hub.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+    hub.once('ready-to-show', () => hub.show()); hub.loadFile(path.join(__dirname, 'hub.html'), { hash: page });
+  }
+  ipcMain.handle('hub', async (e, act, v) => {
+    if (!fromHub(e)) return;
+    try {
+      switch (act) {
+        case 'connect': installHook(); CS.connect(HOOK); break;
+        case 'disconnect': CS.disconnect(); break;
+        case 'usage': setUsage(!!v); break;
+        case 'extension': { const d = extensionDir(); require('electron').clipboard.writeText(d); shell.openPath(d); return { dir: d }; }
+        case 'packs': fs.mkdirSync(PACKS, { recursive: true }); shell.openPath(PACKS); break;
+        case 'set': if (v && v.key in DEFAULTS && typeof v.value === typeof DEFAULTS[v.key]) set(v.key, v.value); break;
+        case 'login': app.setLoginItemSettings({ openAtLogin: !!v }); break;
+        case 'demo': if (/^[a-z_]+$/.test(v)) demo(v); break;
+        case 'done': cfg.welcomed = true; save(); hub.close(); return;
+      }
+    } catch (err) { return { error: err.message, state: state() }; }
+    return { state: state() };
+  });
+  function demo(v) { show(); if (['thinking', 'working', 'attention'].includes(v)) { const L = { thinking: 'Thinking', working: 'Editing app.js', attention: 'Needs your OK' }; send('agent', { state: v, label: L[v] }); setTimeout(() => { agents.out = ''; agents.publish(); }, 4500); } else send('pulse', { name: v }); }
+  function set(k, v) {
+    if (k === 'size') v = Math.min(2.5, Math.max(0.5, v));
+    cfg[k] = v; save(); send('cfg', cfg);
+    if (k === 'pack') pet.webContents.reload(); if (k === 'desktop') v ? watchDesktop() : stopWatch(); if (k === 'energy') send('tired', isTired());
+    buildTray(); hubState();
+  }
+
+  function menu() {
+    const chk = (label, k) => ({ label, type: 'checkbox', checked: cfg[k], click: () => set(k, !cfg[k]) });
+    return Menu.buildFromTemplate([
+      { label: hiddenByUser ? 'Show her' : 'Hide her', click: () => setHidden(!hiddenByUser) },
+      { label: 'Play surprise', click: () => { hiddenByUser = false; show(); send('pulse', { name: 'rare_surprise' }); } },
+      { type: 'separator' }, chk('Walk around', 'wander'), chk('Speech bubbles', 'bubbles'),
+      { label: 'Size', submenu: [['Small', .75], ['Normal', 1], ['Large', 1.4], ['Huge', 1.9]].map(([label, v]) => ({ label, type: 'radio', checked: cfg.size === v, click: () => set('size', v) })) },
+      { label: 'Characters', submenu: [...packs().map(p => ({ label: p.name, type: 'radio', checked: p.id === cfg.pack, click: () => set('pack', p.id) })), { type: 'separator' }, { label: 'Open characters folder', click: () => { fs.mkdirSync(PACKS, { recursive: true }); shell.openPath(PACKS); } }] },
+      { type: 'separator' }, { label: 'Connect Claude…', click: () => openHub('connect') }, { label: 'Settings…', click: () => openHub('settings') },
+      { type: 'separator' }, { label: 'Quit DeskPal', click: () => app.quit() }]);
+  }
+  function buildTray() { if (tray) tray.setContextMenu(menu()); }
+
+  app.on('second-instance', () => { hiddenByUser = false; show(); openHub('connect'); });
+  app.on('window-all-closed', () => {}); app.on('before-quit', () => { quitting = true; if (watcher) watcher.stdin.end(); if (!WIN) try { fs.unlinkSync(PIPE); } catch {} });
+  app.whenReady().then(() => {
+    createPet();
+    tray = new Tray(nativeImage.createFromPath(path.join(__dirname, 'icon.png')).resize({ width: WIN ? 32 : 22 })); tray.setToolTip('DeskPal'); buildTray(); tray.on('click', () => hiddenByUser || faded ? setHidden(false) : openHub('connect'));
+    for (const ev of ['display-added', 'display-removed', 'display-metrics-changed']) screen.on(ev, () => send('displays', areas()));
+    if (CS.status().connected) try { installHook(); } catch {}
+    try { if (fs.existsSync(path.join(DATA, 'browser-extension'))) extensionDir(); } catch {}
+    watchDesktop(); if (!cfg.welcomed) openHub('connect');
+  });
+  if (process.env.DESKPAL_TEST) global.T = { agents, cfg: () => cfg, state, pet: () => pet, openHub, send, jumped: () => jumped, jump, onUsage, waiters: () => waiters.length, menu };
+}
