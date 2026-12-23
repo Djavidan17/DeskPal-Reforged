@@ -4,7 +4,7 @@ int WINAPI wWinMain(HINSTANCE i, HINSTANCE p, LPWSTR a, int s) {
   WNDCLASSW c = {0}; c.lpfnWndProc = DefWindowProcW; c.hInstance = i; c.lpszClassName = L"Chrome_WidgetWin_1"; RegisterClassW(&c);
   HWND h = CreateWindowW(L"Chrome_WidgetWin_1", L"Claude", WS_OVERLAPPEDWINDOW | WS_VISIBLE, 50, 50, 300, 200, 0, 0, i, 0), b = CreateWindowW(L"BUTTON", L"New chat", WS_CHILD | WS_VISIBLE, 10, 10, 200, 30, h, 0, i, 0);
   HWND t = CreateWindowW(L"STATIC", L"Idle", WS_CHILD | WS_VISIBLE, 10, 50, 200, 30, h, 0, i, 0); // a project thread's status badge
-  const wchar_t *steps[] = { L"New chat", L"Stop response", L"Allow once", L"Stop response", L"New chat", L"New chat", L"New chat" }, *badge[] = { L"Idle", L"Idle", L"Idle", L"Idle", L"Idle", L"Working", L"Idle" };
+  const wchar_t *steps[] = { L"New chat", L"Stop response", L"Allow once", L"Stop response", L"New chat", L"New chat", L"New chat" }, *badge[] = { L"Idle", L"Idle", L"Idle", L"Idle", L"Idle", L"Работает", L"Idle" };
   int k = 0; MSG m; SetTimer(h, 1, 2500, 0);
   while (GetMessageW(&m, 0, 0, 0) > 0) { if (m.message == WM_TIMER && m.hwnd == h) { if (++k > 6) return 0; SetWindowTextW(b, steps[k]); SetWindowTextW(t, badge[k]); } DispatchMessageW(&m); }
   return 0;
