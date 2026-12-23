@@ -1,4 +1,5 @@
 const $ = i => document.getElementById(i); let S;
+const made = a => { const was = `${a.name} was ${a.updated ? 'updated' : 'added'}.`, m = a.made; if (!m) return was; const n = m.yours.length + m.standIn.length; return `${was} ${m.yours.length} of ${n} animations use your pictures${m.standIn.length ? `. Still showing your standing picture: ${m.standIn.join(', ')}` : ''}.${m.ignored.length ? ` Not used (name not recognised): ${m.ignored.join(', ')}.` : ''}`; };
 const page = p => { p = p === 'settings' ? p : 'connect'; for (const b of document.querySelectorAll('nav button')) b.setAttribute('aria-selected', b.dataset.p === p); $('connect').hidden = p !== 'connect'; $('settings').hidden = p !== 'settings'; };
 const st = (el, t, c = '') => { el.textContent = t; el.className = 'st ' + c; };
 async function act(a, v) { const r = await api.hub(a, v); if (!r) return; $('err').textContent = r.error || ''; if (r.state) draw(r.state); return r; }
@@ -21,7 +22,8 @@ document.addEventListener('click', async e => {
   const b = e.target.closest('button'); if (!b) return;
   if (b.dataset.p) page(b.dataset.p); else if (b.dataset.d) act('demo', b.dataset.d);
   else if (b.id === 'codeB') act(S.code.connected ? 'disconnect' : 'connect'); else if (b.id === 'useB') act('usage', !S.code.usage); else if (b.id === 'packB') act('packs'); else if (b.id === 'rmB') { await act('removePack', S.cfg.pack); st($('packS'), 'Removed.'); }
-  else if (b.id === 'addB') { b.disabled = true; try { const r = await act('addPack'); if (r && r.error) { $('err').textContent = ''; st($('packS'), r.error, 'bad'); } else if (r && r.added) st($('packS'), `${r.added.name} was ${r.added.updated ? 'updated' : 'added'}.`, 'ok'); } finally { b.disabled = false; } }
+  else if (b.id === 'addB' || b.id === 'makeB') { b.disabled = true; try { const r = await act('addPack', b.id === 'makeB' ? 'folder' : 'file'); if (r && r.error) { $('err').textContent = ''; st($('packS'), r.error, 'bad'); } else if (r && r.added) st($('packS'), made(r.added), 'ok'); } finally { b.disabled = false; } }
+  else if (b.id === 'expB') { const r = await act('exportPack'); if (r && r.error) { $('err').textContent = ''; st($('packS'), r.error, 'bad'); } else if (r && r.exported) st($('packS'), `${r.exported.name} was saved as ${r.exported.file}.`, 'ok'); }
   else if (b.id === 'done') act('done');
   else if (b.id === 'extB') { const r = await act('extension'); if (r && r.dir) { $('extD').textContent = r.dir; $('extH').hidden = false; } }
 });
