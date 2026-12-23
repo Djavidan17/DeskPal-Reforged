@@ -1,0 +1,22 @@
+{
+  "name": "deskpal",
+  "version": "1.1.0",
+  "description": "",
+  "main": "src/main.js",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "devDependencies": {
+    "@electron/asar": "^4.3.4",
+    "electron": "^45.8.2",
+    "resedit": "^3.1.1"
+  },
+  "productName": "DeskPal",
+  "dependencies": {
+    "fflate": "^0.8.4",
+    "node-unrar-js": "^2.0.2"
+  }
+}
