@@ -1,0 +1,73 @@
+const test = require('node:test'), assert = require('node:assert'), fs = require('fs'), os = require('os'), path = require('path');
+const { Engine } = require('../src/engine'); const { Agents, toolLabel } = require('../src/agents'); const CS = require('../src/claude-settings');
+const pack = JSON.parse(fs.readFileSync(path.join(__dirname, '../src/pack/opus55/pack.json')));
+const bbox = Object.fromEntries(Object.keys(pack.poses).map(k => [k, { l: .3, t: .02, r: .7, b: .965 }])); bbox.climb_1.l = .012;
+const seeded = s => () => (s = (s * 16807) % 2147483647) / 2147483647;
+const mk = (o = {}) => new Engine(pack, bbox, { rand: seeded(o.seed || 7), displays: [{ x: 0, y: 0, width: 1920, height: 1040 }], ...o });
+const run = (e, ms, f) => { for (let t = 0; t < ms; t += 16) { e.tick(16); f && f(); } };
+
+test('pack: every frame and next resolves to a real file', () => {
+  for (const [n, a] of Object.entries(pack.animations)) { for (const [p, ms] of a.frames) { assert(pack.poses[p], n + ':' + p); assert(ms > 0); assert(fs.existsSync(path.join(__dirname, '../src/pack/opus55', pack.poses[p].file))); } if (a.next) assert(pack.animations[a.next]); }
+});
+test('wandering for 4 simulated hours never leaves the screen and uses every movement', () => {
+  const seen = new Set();
+  for (const seed of [3, 11, 99]) { const e = mk({ seed }); let k = 0; run(e, 80 * 60e3, () => { if (++k % 6000 === 0) e.wake(); seen.add(e.anim); assert(e.x > 0 && e.x < 1920 && e.y <= 1040 && e.y > 0, `${e.mode} ${e.x},${e.y}`); const v = e.view(); assert(Number.isFinite(v.sx + v.sy + v.rot + v.dx + v.dy)); }); }
+  for (const a of ['idle', 'idle_fidget', 'walk_left', 'walk_right', 'sit', 'climb', 'ceiling', 'jump_launch', 'jump_air', 'fall', 'land_good', 'land_hard', 'rare_surprise']) assert(seen.has(a), a);
+});
+test('sleeps after 5 minutes, wakes for a prompt', () => {
+  const e = mk({ wander: false }); run(e, 5 * 60e3 + 20e3); assert.equal(e.anim, 'sleep'); e.setAgent('thinking'); e.tick(16); assert.equal(e.anim, 'thinking');
+});
+test('attention becomes urgent after 30 s', () => { const e = mk(); e.setAgent('attention'); run(e, 1000); assert.equal(e.anim, 'attention'); run(e, 30000); assert.equal(e.anim, 'attention_urgent'); });
+test('work arriving on the wall drops her to the floor, then she types', () => {
+  const e = mk(); e.startClimb('left', e.display()); run(e, 9000); assert.equal(e.mode, 'climb'); e.setAgent('working'); assert.equal(e.anim, 'fall'); run(e, 4000); assert.equal(e.anim, 'working'); assert.equal(e.y, 1040);
+});
+test('reactions play once then return to the current state', () => {
+  const e = mk({ rand: () => .5 }); e.setAgent('working'); e.pulse('oops'); assert.equal(e.anim, 'oops'); run(e, 1200); assert.equal(e.anim, 'working');
+  e.setAgent('idle'); e.pulse('celebrating'); assert.equal(e.anim, 'celebrating'); run(e, 2500); assert.equal(e.anim, 'idle');
+});
+test('3% of celebrations are the rare surprise', () => { const e = mk({ rand: () => .01 }); e.pulse('celebrating'); assert.equal(e.anim, 'rare_surprise'); });
+test('drag, swing, throw and land', () => {
+  for (const [speed, want] of [[0, 'land_hard'], [1500, 'land_hard'], [2500, 'land_flop']]) {
+    const e = mk(); e.grab(600, 200); let x = 600; for (let i = 0; i < 20; i++) { x += speed * .016 * .5; e.dragTo(x, 200); e.tick(16); }
+    if (speed) assert.equal(e.anim, 'drag_right'); for (let i = 0; i < 8; i++) { x += speed * .016; e.dragTo(x, 200); e.tick(16); }
+    e.release(); assert.equal(e.anim, 'fall'); let land; run(e, 3000, () => { if (/^land/.test(e.anim)) land = land || e.anim; assert(e.x > 0 && e.x < 1920); }); assert.equal(land, want);
+  }
+  const e = mk(); e.grab(600, 900); e.release(); let l; run(e, 1500, () => { if (/^land/.test(e.anim)) l = l || e.anim; }); assert.equal(l, 'land_good');
+});
+test('thrown across to a second monitor', () => {
+  const e = mk({ displays: [{ x: 0, y: 0, width: 1920, height: 1040 }, { x: 1920, y: 200, width: 1280, height: 800 }] }); e.grab(1700, 500); for (let i = 0, x = 1700; i < 10; i++) { x += 30; e.dragTo(x, 480); e.tick(16); } e.release(); run(e, 3000); assert(e.x > 1920); assert.equal(e.y, 1000);
+});
+test('unplugging a monitor brings her back', () => { const e = mk({ displays: [{ x: 0, y: 0, width: 800, height: 600 }, { x: 800, y: 0, width: 800, height: 600 }] }); e.x = 1500; e.setDisplays([{ x: 0, y: 0, width: 800, height: 600 }]); assert(e.x < 800); });
+
+function rig() { let t = 1e6; const a = new Agents(() => t), log = []; a.on('state', s => log.push(s.state)); a.on('pulse', p => log.push('*' + p)); a.on('lastSessionEnded', () => log.push('fade')); return { a, log, wait: ms => { for (let i = 0; i < ms; i += 1000) { t += Math.min(1000, ms - i); a.sweep(); } }, h: (n, o) => a.hook({ hook_event_name: n, session_id: 's', ...o }) }; }
+test('claude code: full turn with approval', () => {
+  const { a, log, h, wait } = rig(); h('SessionStart', { source: 'startup' }); h('UserPromptSubmit'); h('PreToolUse', { tool_name: 'Bash', tool_use_id: '1', tool_input: {} }); h('PermissionRequest', { tool_name: 'Bash' });
+  h('Notification', { notification_type: 'permission_prompt' }); assert.equal(a.top().label, 'Needs your OK'); wait(5000); h('PostToolUse', { tool_name: 'Bash', tool_use_id: '1' }); wait(5000); h('Stop'); h('SessionEnd', { reason: 'other' });
+  assert.deepEqual(log, ['idle', 'thinking', 'working', 'attention', 'working', '*grateful', 'thinking', 'idle', '*celebrating', 'fade', 'idle']);
+});
+test('claude code: other agents do not clear a pending approval', () => {
+  const { a, h, wait } = rig(); h('UserPromptSubmit'); h('PermissionRequest', { tool_name: 'Bash' }); wait(3000); h('PreToolUse', { tool_name: 'Read', agent_id: 'x' }); h('PostToolUse', { tool_name: 'Read', agent_id: 'x' }); assert.equal(a.top().state, 'attention'); h('PreToolUse', { tool_name: 'Read' }); assert.equal(a.top().state, 'working');
+});
+test('claude code: failure, interrupt, compact, helper, error, /clear', () => {
+  const { log, h, a } = rig(); h('UserPromptSubmit'); h('PostToolUseFailure', { tool_name: 'Bash' }); h('SubagentStart'); h('PreCompact'); h('Interrupt'); assert.equal(a.top().state, 'idle'); h('UserPromptSubmit'); h('StopFailure', { error: 'rate_limit' }); h('SessionEnd', { reason: 'clear' });
+  assert.deepEqual(log.filter(x => x[0] === '*'), ['*oops', '*helper', '*compacting', '*error']); assert(!log.includes('fade'));
+});
+test('chat: full turn, approval, vanished tab', () => {
+  const { a, log, wait } = rig(); const c = (kind, tool) => a.chat({ session: 'tab-1', kind, tool }); c('thinking'); c('tool', 'web_search'); assert.equal(a.top().label, 'Searching the web'); c('attention'); c('approved'); c('writing'); c('done');
+  assert.deepEqual(log, ['thinking', 'working', 'attention', 'working', '*grateful', 'working', 'idle', '*celebrating']); c('thinking'); wait(95000); assert.equal(a.sessions.size, 0);
+  a.chat(null); a.chat({ session: '<x>', kind: 'done' }); a.hook(null); a.hook([]);
+});
+test('desktop app: turn, and silence while Claude Code reports itself', () => {
+  const { a, log, h, wait } = rig(); const d = state => a.desktop({ present: true, state }); d('idle'); d('busy'); wait(5000); assert.equal(a.top().label, 'Replying'); d('attention'); d('busy'); d('idle'); assert.equal(log.filter(x => x === '*celebrating').length, 1);
+  h('UserPromptSubmit'); d('busy'); h('Stop'); d('busy'); d('idle'); assert.equal(log.filter(x => x === '*celebrating').length, 2);
+});
+test('attention in one session outranks work in another', () => { const { a } = rig(); a.hook({ hook_event_name: 'PermissionRequest', session_id: 'a', tool_name: 'Bash' }); a.hook({ hook_event_name: 'PreToolUse', session_id: 'b', tool_name: 'Edit', tool_input: { file_path: 'C:\\x\\app.js' } }); assert.equal(a.top().state, 'attention'); assert.equal(toolLabel('Edit', { file_path: 'C:\\x\\app.js' }), 'Editing app.js'); });
+
+test('settings: merge, idempotent, backup, clean removal, refuses broken files', () => {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'cs-')); process.env.CLAUDE_CONFIG_DIR = d; const f = path.join(d, 'settings.json');
+  const orig = { model: 'opus', hooks: { Stop: [{ hooks: [{ type: 'command', command: 'mine.sh' }] }], PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: 'guard' }] }] } };
+  fs.writeFileSync(f, '\uFEFF' + JSON.stringify(orig)); CS.connect('C:\\Users\\A B\\deskpal-hook.exe'); CS.connect('C:\\Users\\A B\\deskpal-hook.exe'); const j = JSON.parse(fs.readFileSync(f)); assert.equal(j.hooks.Stop.length, 2); assert.equal(j.hooks.Stop[1].hooks[0].command, 'C:/Users/A B/deskpal-hook.exe'); assert(CS.status().connected);
+  CS.connectUsage('/x/deskpal-hook'); assert(CS.status().usage); CS.disconnect(); assert.deepEqual(JSON.parse(fs.readFileSync(f)), orig); assert(fs.readdirSync(d).some(x => x.includes('backup')));
+  fs.writeFileSync(f, JSON.stringify({ statusLine: { type: 'command', command: 'theirs' } })); assert.throws(() => CS.connectUsage('/x/deskpal-hook')); fs.writeFileSync(f, '{ // no'); assert.throws(() => CS.connect('x')); assert.equal(fs.readFileSync(f, 'utf8'), '{ // no');
+  fs.unlinkSync(f); CS.connect('/x/deskpal-hook'); assert(CS.status().connected); CS.disconnect(); assert.deepEqual(JSON.parse(fs.readFileSync(f)), {});
+});
