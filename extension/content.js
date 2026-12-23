@@ -34,10 +34,12 @@
   // badge (a whole element with just that word, or that aria-label) is the sign one is at work.
   const WORK = /^(working|claude is working|thread is working|работает|в работе|выполняется|claude работает)(…|\.\.\.)?$/i;
   const workX = "//*[not(*)][string-length(normalize-space(.)) < 24][starts-with(translate(normalize-space(.), 'WORKINGCLADEHTРВЫ', 'workingcladehtрвы'), 'working') or contains(translate(normalize-space(.), 'WORKINGCLADEHTРВЫ', 'workingcladehtрвы'), 'is working') or contains(translate(normalize-space(.), 'РВЫ', 'рвы'), 'работ') or starts-with(translate(normalize-space(.), 'РВЫ', 'рвы'), 'выполняется')]";
+  // Only a badge a person can see: screen-reader-only text (1 px, clipped) and hidden copies don't count.
+  const shown = e => { const r = e.getBoundingClientRect(); return r.width > 4 && r.height > 4 && r.bottom > 0 && r.top < innerHeight && (!e.checkVisibility || e.checkVisibility({ opacityProperty: true, visibilityProperty: true })); };
   function workShown() {
-    for (const e of document.querySelectorAll('[aria-label]')) if (WORK.test(e.getAttribute('aria-label').trim()) && seen(e)) return true;
+    for (const e of document.querySelectorAll('[aria-label]')) if (WORK.test(e.getAttribute('aria-label').trim()) && shown(e)) return true;
     const r = document.evaluate(workX, document.body || document.documentElement, null, XPathResult.ORDERED_NODE_SNAPSHOT_TYPE, null);
-    for (let i = 0; i < r.snapshotLength; i++) { const e = r.snapshotItem(i); if (WORK.test(e.textContent.trim()) && !e.closest('[contenteditable],textarea,pre,code,p') && seen(e)) return true; }
+    for (let i = 0; i < r.snapshotLength; i++) { const e = r.snapshotItem(i); if (WORK.test(e.textContent.trim()) && !e.closest('[contenteditable],textarea,pre,code,p') && shown(e)) return true; }
     return false;
   }
   let cloud = false, cloudOff = 0;

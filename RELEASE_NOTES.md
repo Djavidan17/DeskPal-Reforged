@@ -1,5 +1,10 @@
 DeskPal for Windows 10/11 (64-bit).
 
+New in 1.4.2:
+- She no longer works just because a thread is open: only a "Working" badge you can actually see counts, not hidden or off-screen copies the Claude app keeps around. (A minimized Claude window is still watched.)
+- **Show what she sees** marks hidden items with "(hidden)".
+- When GitHub limits update checks from your network, DeskPal checks the release page instead, so updates still arrive.
+
 New in 1.4.1:
 - Project threads, Stop and approval buttons are also recognised when the Claude app or claude.ai is in **Russian**.
 - **Show what she sees** now also lists short status words (up to three words), so a "Working" badge shows up there.
