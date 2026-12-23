@@ -1,6 +1,14 @@
 # Making your own character
 
-A character is a folder of PNG pictures. In DeskPal, open **Settings > Character > Make from pictures…** (or right-click her > **Characters > Make character from a folder of pictures…**) and choose the folder. DeskPal writes the `pack.json` itself, switches to the new character, and tells you which animations still need pictures.
+## The quick way: Make your own pet
+
+In DeskPal, open **Settings > Character > Make your own pet…** (or right-click her > **Characters > Make your own pet…**). Drop in one picture of your pet: PNG, JPG, GIF, WebP or BMP, any size. DeskPal removes a plain background (turn off **Transparent background** to keep it), trims the picture and stands it on the floor. Choose which way it faces, so it turns around to walk the other way.
+
+Under **More pictures** you can add up to 12 frames each for Walking, Thinking, Working, Needs you and Done. An animated GIF adds all its frames with its own timing. Point at a section to preview it. Everything else (climbing, sitting, landing and so on) uses the main picture.
+
+## The full way: a folder of pictures
+
+For every animation, make a folder of PNG pictures. In DeskPal, open **Settings > Character > From a folder of PNGs…** (or right-click her > **Characters > Make character from a folder of pictures…**) and choose the folder. DeskPal writes the `pack.json` itself, switches to the new character, and tells you which animations still need pictures.
 
 The pack it makes is in the `thatpet-pack/1` format, the same one ThatLev's app uses, so **Export…** gives you a `.zip` that works in both apps. Packs that already have a `pack.json` (as a `.zip`, a `.rar` or an unzipped folder) are added as they are.
 

@@ -36,6 +36,25 @@ function start() {
     const r = await dialog.showSaveDialog(parent, { title: 'Export character', defaultPath: path.join(app.getPath('desktop'), p.name.replace(/[\\/:*?"<>|]/g, '') + '.zip'), filters: [{ name: 'Character pack', extensions: ['zip'] }] });
     if (r.canceled || !r.filePath) return null; Packs.exportZip(PACKS, p.id, r.filePath); shell.showItemInFolder(r.filePath); return { name: p.name, file: r.filePath };
   }
+  // ---- "Make your own pet": any picture becomes a pet ----
+  let maker = null, makerDone = [], madePet = null;
+  function openMaker(parent) { // resolves with the new pet, or null when the window is closed without one
+    return new Promise(res => {
+      makerDone.push(res); if (maker && !maker.isDestroyed()) { maker.show(); maker.focus(); return; }
+      maker = new BrowserWindow({ width: 1000, height: 720, minWidth: 760, minHeight: 520, show: false, title: 'Make Your Own Pet', backgroundColor: '#1e1e1e', autoHideMenuBar: true, icon: path.join(__dirname, 'icon.png'), webPreferences: { preload: path.join(__dirname, 'preload.js'), sandbox: true } });
+      maker.setMenu(null); maker.webContents.on('will-navigate', e => e.preventDefault()); maker.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+      maker.once('ready-to-show', () => maker.show()); maker.loadFile(path.join(__dirname, 'maker.html'));
+      maker.on('closed', () => { const p = madePet; maker = madePet = null; makerDone.splice(0).forEach(r => r(p)); });
+    });
+  }
+  const fromMaker = e => maker && !maker.isDestroyed() && e.sender === maker.webContents;
+  ipcMain.handle('maker', async (e, act, v) => {
+    if (!fromMaker(e)) return;
+    if (act === 'cancel') { maker.close(); return {}; }
+    if (act !== 'make') return;
+    try { const p = await Packs.makeFrom(PACKS, v); madePet = p; set('pack', p.id); hiddenByUser = false; show(); setTimeout(() => { if (maker && !maker.isDestroyed()) maker.close(); }, 50); return { added: p }; }
+    catch (err) { return { error: err.message }; }
+  });
   const madeNote = p => p && p.made ? `${p.name} was made from your pictures. ${p.made.yours.length} of ${p.made.yours.length + p.made.standIn.length} animations use them${p.made.standIn.length ? '; the others show your standing picture for now' : ''}.` : '';
 
   // ---- pet window ----
@@ -185,6 +204,7 @@ function start() {
         case 'disconnect': CS.disconnect(); break;
         case 'usage': setUsage(!!v); break;
         case 'extension': { const d = extensionDir(); require('electron').clipboard.writeText(d); shell.openPath(d); return { dir: d }; }
+        case 'maker': return { state: state(), added: await openMaker(hub) };
         case 'addPack': { const p = await addCharacter(hub, v === 'folder'); return { state: state(), added: p }; }
         case 'exportPack': return { state: state(), exported: await exportCharacter(hub) };
         case 'removePack': Packs.remove(PACKS, String(v)); set('pack', cfg.pack === v && !packs().some(p => p.id === v) ? (packs()[0] || { id: '' }).id : cfg.pack); break;
@@ -216,7 +236,7 @@ function start() {
       { label: 'Play surprise', click: () => { hiddenByUser = false; show(); send('pulse', { name: 'rare_surprise' }); } },
       { type: 'separator' }, chk('Walk around', 'wander'), chk('Speech bubbles', 'bubbles'),
       { label: 'Size', submenu: [['Small', .75], ['Normal', 1], ['Large', 1.4], ['Huge', 1.9]].map(([label, v]) => ({ label, type: 'radio', checked: cfg.size === v, click: () => set('size', v) })) },
-      { label: 'Characters', submenu: [...packs().map(p => ({ label: p.name, type: 'radio', checked: p.id === cfg.pack, click: () => set('pack', p.id) })), { type: 'separator' }, { label: 'Add character from file…', click: () => addCharacter().catch(e => dialog.showErrorBox('Could not add that character', e.message)) }, { label: 'Make character from a folder of pictures…', click: () => addCharacter(null, true).then(p => { const n = madeNote(p); if (n) dialog.showMessageBox({ type: 'info', title: 'DeskPal', message: n }); }).catch(e => dialog.showErrorBox('Could not make that character', e.message)) }, { label: 'Open characters folder', click: () => { fs.mkdirSync(PACKS, { recursive: true }); shell.openPath(PACKS); } }] },
+      { label: 'Characters', submenu: [...packs().map(p => ({ label: p.name, type: 'radio', checked: p.id === cfg.pack, click: () => set('pack', p.id) })), { type: 'separator' }, { label: 'Add character from file…', click: () => addCharacter().catch(e => dialog.showErrorBox('Could not add that character', e.message)) }, { label: 'Make your own pet…', click: () => openMaker() }, { label: 'Make character from a folder of pictures…', click: () => addCharacter(null, true).then(p => { const n = madeNote(p); if (n) dialog.showMessageBox({ type: 'info', title: 'DeskPal', message: n }); }).catch(e => dialog.showErrorBox('Could not make that character', e.message)) }, { label: 'Open characters folder', click: () => { fs.mkdirSync(PACKS, { recursive: true }); shell.openPath(PACKS); } }] },
       { type: 'separator' }, { label: 'Connect Claude…', click: () => openHub('connect') }, { label: 'Settings…', click: () => openHub('settings') },
       { type: 'separator' }, { label: 'Quit DeskPal', click: () => app.quit() }]);
   }
@@ -232,5 +252,5 @@ function start() {
     try { if (fs.existsSync(path.join(DATA, 'browser-extension'))) extensionDir(); } catch {}
     watchDesktop(); if (!cfg.welcomed) openHub('connect'); else if (!hasPack()) openHub('settings');
   });
-  if (process.env.DESKPAL_TEST) global.T = { agents, cfg: () => cfg, state, pet: () => pet, openHub, send, jumped: () => jumped, jump, onUsage, waiters: () => waiters.length, menu, updater };
+  if (process.env.DESKPAL_TEST) global.T = { agents, openMaker, maker: () => maker, cfg: () => cfg, state, pet: () => pet, openHub, send, jumped: () => jumped, jump, onUsage, waiters: () => waiters.length, menu, updater };
 }

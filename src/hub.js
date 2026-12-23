@@ -32,8 +32,9 @@ document.addEventListener('click', async e => {
   const b = e.target.closest('button'); if (!b) return;
   if (b.dataset.p) page(b.dataset.p); else if (b.dataset.d) act('demo', b.dataset.d);
   else if (b.id === 'codeB') act(S.code.connected ? 'disconnect' : 'connect'); else if (b.id === 'useB') act('usage', !S.code.usage); else if (b.id === 'packB') act('packs'); else if (b.id === 'rmB') { await act('removePack', S.cfg.pack); st($('packS'), 'Removed.'); }
-  else if (b.id === 'addB2') { page('settings'); $('addB').click(); }
-  else if (b.id === 'addB' || b.id === 'makeB') { b.disabled = true; try { const r = await act('addPack', b.id === 'makeB' ? 'folder' : 'file'); if (r && r.error) { $('err').textContent = ''; st($('packS'), r.error, 'bad'); } else if (r && r.added) st($('packS'), made(r.added), 'ok'); } finally { b.disabled = false; } }
+  else if (b.id === 'addB2' || b.id === 'makeB2') { page('settings'); $(b.id.slice(0, -1)).click(); }
+  else if (b.id === 'makeB') { const r = await act('maker'); if (r && r.added) st($('packS'), `${r.added.name} was added and is on your desktop now.`, 'ok'); }
+  else if (b.id === 'addB' || b.id === 'folderB') { b.disabled = true; try { const r = await act('addPack', b.id === 'folderB' ? 'folder' : 'file'); if (r && r.error) { $('err').textContent = ''; st($('packS'), r.error, 'bad'); } else if (r && r.added) st($('packS'), made(r.added), 'ok'); } finally { b.disabled = false; } }
   else if (b.id === 'expB') { const r = await act('exportPack'); if (r && r.error) { $('err').textContent = ''; st($('packS'), r.error, 'bad'); } else if (r && r.exported) st($('packS'), `${r.exported.name} was saved as ${r.exported.file}.`, 'ok'); }
   else if (b.id === 'updB') act(S.update.status === 'ready' ? 'updateInstall' : 'updateCheck');
   else if (b.id === 'done') act('done');
