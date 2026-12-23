@@ -1,18 +1,16 @@
 // Characters: finds installed packs, loads one, and adds new ones from a .zip, a .rar or a folder.
 // A pack is only pictures and JSON. Nothing else in an archive or folder is ever written to disk.
 // Pictures without a pack.json are turned into a pack ("thatpet-pack/1", the format ThatLev's app uses).
+// DeskPal ships with no character: every pack lives in the user's own packs folder.
 const fs = require('fs'), path = require('path'), zlib = require('zlib');
-const BUILTIN = path.join(__dirname, 'pack'), MAX_FILE = 25e6, MAX_TOTAL = 300e6, MAX_ENTRIES = 3000;
+const MAX_FILE = 25e6, MAX_TOTAL = 300e6, MAX_ENTRIES = 3000;
 const OPTIONAL = new Set(['tired_stand']);
-const builtin = () => JSON.parse(fs.readFileSync(path.join(BUILTIN, 'opus55', 'pack.json'), 'utf8'));
+const FORMAT = require('./pack-format.json'), builtin = () => JSON.parse(JSON.stringify(FORMAT)); // the standard poses and animations, no pictures
 const bad = m => { throw new Error(m); };
 
-function list(dir) { // an added pack wins over the built-in one with the same id
-  const out = [];
-  for (const [root, added] of [[dir, true], [BUILTIN, false]]) {
-    let ds = []; try { ds = fs.readdirSync(root); } catch {}
-    for (const d of ds) { if (d[0] === '.') continue; try { const p = JSON.parse(fs.readFileSync(path.join(root, d, 'pack.json'), 'utf8')); check(p); if (!out.some(o => o.id === p.id)) out.push({ id: p.id, name: String(p.name || p.id).slice(0, 60), dir: path.join(root, d), json: p, added }); } catch {} }
-  }
+function list(dir) {
+  const out = []; let ds = []; try { ds = fs.readdirSync(dir); } catch {}
+  for (const d of ds) { if (d[0] === '.') continue; try { const p = JSON.parse(fs.readFileSync(path.join(dir, d, 'pack.json'), 'utf8')); check(p); if (!out.some(o => o.id === p.id)) out.push({ id: p.id, name: String(p.name || p.id).slice(0, 60), dir: path.join(dir, d), json: p, added: true }); } catch {} }
   return out.sort((a, b) => a.name.localeCompare(b.name));
 }
 function check(p) {
@@ -23,7 +21,7 @@ function check(p) {
   if (!(p.floor > 0.5 && p.floor <= 1)) bad('"floor" must be above 0.5 and at most 1.');
   if (p.stand_height !== undefined && !(p.stand_height > 0.1 && p.stand_height <= 1)) bad('"stand_height" must be above 0.1 and at most 1.');
   if (!obj(p.poses) || !obj(p.animations) || !p.animations.idle) bad('pack.json needs poses and an idle animation.');
-  for (const k of Object.keys(builtin().poses)) if (!OPTIONAL.has(k) && !p.poses[k]) bad(`The pose "${k}" is missing from pack.json.`);
+  for (const k of Object.keys(FORMAT.poses)) if (!OPTIONAL.has(k) && !p.poses[k]) bad(`The pose "${k}" is missing from pack.json.`);
   for (const [k, v] of Object.entries(p.poses)) if (!obj(v) || typeof v.file !== 'string' || !/\.png$/i.test(v.file)) bad(`The pose "${k}" has no PNG file.`);
   for (const [k, a] of Object.entries(p.animations)) {
     if (k[0] === '_') continue;
@@ -31,8 +29,8 @@ function check(p) {
     for (const f of a.frames) if (!Array.isArray(f) || !Object.hasOwn(p.poses, f[0]) || !(f[1] > 0)) bad(`The animation "${k}" uses a pose that is not in the pack, or a time of 0.`);
   }
 }
-function load(dir, id) {
-  const all = list(dir), p = all.find(q => q.id === id) || all.find(q => !q.added) || all[0], std = builtin().animations, img = {}, anims = {};
+function load(dir, id) { // null when no character is installed
+  const all = list(dir), p = all.find(q => q.id === id) || all[0]; if (!p) return null; const std = FORMAT.animations, img = {}, anims = {};
   for (const [k, v] of Object.entries(p.json.poses)) { const f = path.resolve(p.dir, v.file); if (f.startsWith(p.dir + path.sep)) img[k] = fs.readFileSync(f); }
   for (const [k, a] of Object.entries({ ...std, ...p.json.animations })) if (k[0] !== '_' && a.frames.every(f => img[f[0]])) anims[k] = a;
   return { pack: { ...p.json, animations: anims }, img };
@@ -171,5 +169,5 @@ function exportZip(dir, id, to) { // the pack as ThatLev's app and DeskPal take 
   for (const v of Object.values(p.json.poses)) { const f = path.resolve(p.dir, v.file); if (f.startsWith(p.dir + path.sep) && fs.existsSync(f)) out[`${p.id}/${path.relative(p.dir, f).split(path.sep).join('/')}`] = fs.readFileSync(f); }
   fs.writeFileSync(to, require('fflate').zipSync(out, { level: 0 })); return to;
 }
-function remove(dir, id) { const p = list(dir).find(q => q.id === id && q.added); if (p) fs.rmSync(p.dir, { recursive: true, force: true }); }
+function remove(dir, id) { const p = list(dir).find(q => q.id === id); if (p) fs.rmSync(p.dir, { recursive: true, force: true }); }
 module.exports = { list, load, add, remove, check, exportZip, measure };
