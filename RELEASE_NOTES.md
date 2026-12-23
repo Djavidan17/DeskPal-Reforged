@@ -1,5 +1,9 @@
 DeskPal for Windows 10/11 (64-bit).
 
+New in 1.4.3:
+- **Project threads, for real this time.** She now watches the thread's status line ("Claude is working" / "Claude работает") and its Stop button, which is what the Claude app actually shows. 1.4.0 to 1.4.2 looked for a bare "Working", which also matched that word in messages, so she worked whenever such a message was on screen.
+- Those guessed words are removed from `desktop-labels.json` automatically.
+
 New in 1.4.2:
 - She no longer works just because a thread is open: only a "Working" badge you can actually see counts, not hidden or off-screen copies the Claude app keeps around. (A minimized Claude window is still watched.)
 - **Show what she sees** marks hidden items with "(hidden)".
