@@ -123,8 +123,9 @@ int wmain(int argc, wchar_t **argv) {
       DWORD pid; GetWindowThreadProcessId(h, &pid); if (!meUp && elevated(pid)) { blocked = true; continue; }
       IUIAutomationElement *root = nullptr; if (FAILED(ui->ElementFromHandle(h, &root)) || !root) continue;
       bool all = IsIconic(h);
-      if (has(root, all ? ask : askV)) { st = "attention"; at = h; cloud = false; } else if (has(root, all ? stop : stopV)) { st = "busy"; at = h; cloud = false; }
-      else if (strcmp(st, "busy") && has(root, all ? work : workV)) { st = "busy"; at = h; cloud = true; }
+      if (has(root, all ? ask : askV)) { st = "attention"; at = h; cloud = false; }
+      else if (has(root, all ? work : workV)) { st = "busy"; at = h; cloud = true; } // a project thread (its Stop button shows too)
+      else if (!cloud && has(root, all ? stop : stopV)) { st = "busy"; at = h; }
       root->Release(); if (!strcmp(st, "attention")) break;
     }
     char b[220]; snprintf(b, sizeof b, "{\"present\":%s,\"state\":\"%s\",\"cloud\":%s,\"blocked\":%s,\"hwnd\":%llu}", w.empty() ? "false" : "true", st, cloud ? "true" : "false", blocked ? "true" : "false", (unsigned long long)(ULONG_PTR)at);

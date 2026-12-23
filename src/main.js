@@ -13,9 +13,11 @@ const DESKTOP_LABELS = {
     'Остановить', 'Остановить ответ', 'Остановить генерацию', 'Остановить Claude', 'Прервать'],
   ask: ['Allow once', 'Always allow', 'Allow for this chat',
     'Разрешить один раз', 'Разрешить однократно', 'Всегда разрешать', 'Разрешить всегда', 'Разрешить для этого чата'],
-  working: ['Working', 'Working…', 'Working...', 'Claude is working', 'Claude is working…', 'Thread is working',
-    'Работает', 'Работает…', 'Работает...', 'В работе', 'Выполняется', 'Выполняется…', 'Claude работает', 'Claude работает…', 'Думает', 'Думает…'],
+  // The status line under a project thread while Claude works on it (seen in the Russian app:
+  // "Claude работает", then "Ответ Claude завершен"). Never a bare word: those also match words in messages.
+  working: ['Claude is working', 'Claude is working…', 'Claude is working...', 'Claude работает', 'Claude работает…', 'Claude работает...'],
 };
+const STALE_WORKING = ['Working', 'Working…', 'Working...', 'Thread is working', 'Работает', 'Работает…', 'Работает...', 'В работе', 'Выполняется', 'Выполняется…', 'Думает', 'Думает…'];
 const BIN = app.isPackaged ? path.join(RES, 'bin') : path.join(RES, 'build/bin');
 const HOOK = path.join(DATA, 'bin', exe('deskpal-hook'));
 
@@ -159,8 +161,10 @@ function start() {
   function desktopLabels() {
     const def = DESKTOP_LABELS, lf = path.join(DATA, 'desktop-labels.json'); let mine = {};
     try { mine = JSON.parse(fs.readFileSync(lf, 'utf8')); } catch {}
+    // 1.4.0 and 1.4.1 wrote guessed bare words (Working, Работает…) into the file; they matched words in messages.
+    const stale = Array.isArray(mine.working) && mine.working.some(x => STALE_WORKING.includes(x)); if (stale) mine.working = mine.working.filter(x => !STALE_WORKING.includes(x));
     const out = {}; for (const k in def) out[k] = [...new Set([...def[k], ...(Array.isArray(mine[k]) ? mine[k].filter(x => typeof x === 'string' && x && !x.includes(';')) : [])])];
-    try { if (!fs.existsSync(lf) || !Array.isArray(mine.working)) { fs.mkdirSync(DATA, { recursive: true }); fs.writeFileSync(lf, JSON.stringify(out, null, 2)); } } catch {}
+    try { if (stale || !fs.existsSync(lf) || !Array.isArray(mine.working)) { fs.mkdirSync(DATA, { recursive: true }); fs.writeFileSync(lf, JSON.stringify(out, null, 2)); } } catch {}
     return out;
   }
   function stopWatch() { const w = watcher; watcher = null; if (w) w.stdin.end(); desk = { present: false }; agents.desktop(null); }

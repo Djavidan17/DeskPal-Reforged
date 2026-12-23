@@ -32,8 +32,8 @@
   addEventListener('pagehide', () => { send('closed'); if (cloud) send('cloud-closed'); });
   // Project threads run in the cloud, so no reply streams through this page: a visible "Working"
   // badge (a whole element with just that word, or that aria-label) is the sign one is at work.
-  const WORK = /^(working|claude is working|thread is working|работает|в работе|выполняется|claude работает)(…|\.\.\.)?$/i;
-  const workX = "//*[not(*)][string-length(normalize-space(.)) < 24][starts-with(translate(normalize-space(.), 'WORKINGCLADEHTРВЫ', 'workingcladehtрвы'), 'working') or contains(translate(normalize-space(.), 'WORKINGCLADEHTРВЫ', 'workingcladehtрвы'), 'is working') or contains(translate(normalize-space(.), 'РВЫ', 'рвы'), 'работ') or starts-with(translate(normalize-space(.), 'РВЫ', 'рвы'), 'выполняется')]";
+  const WORK = /^(claude is working|claude работает)(…|\.\.\.)?$/i; // the status line, never a bare word (those match words in messages)
+  const workX = "//*[not(*)][string-length(normalize-space(.)) < 24][starts-with(translate(normalize-space(.), 'CLAUDE', 'claude'), 'claude ')]";
   // Only a badge a person can see: screen-reader-only text (1 px, clipped) and hidden copies don't count.
   const shown = e => { const r = e.getBoundingClientRect(); return r.width > 4 && r.height > 4 && r.bottom > 0 && r.top < innerHeight && (!e.checkVisibility || e.checkVisibility({ opacityProperty: true, visibilityProperty: true })); };
   function workShown() {
