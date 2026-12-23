@@ -1,7 +1,7 @@
 const { app, BrowserWindow, Tray, Menu, screen, ipcMain, shell, nativeImage, dialog } = require('electron');
 const fs = require('fs'), path = require('path'), net = require('net'), http = require('http'), os = require('os');
 const { spawn, execFileSync } = require('child_process');
-const { Agents } = require('./agents'); const CS = require('./claude-settings');
+const { Agents } = require('./agents'); const CS = require('./claude-settings'); const Packs = require('./packs');
 
 const WIN = process.platform === 'win32', PORT = +process.env.DESKPAL_PORT || 47655;
 if (process.env.DESKPAL_DATA) app.setPath('userData', process.env.DESKPAL_DATA);
@@ -24,19 +24,11 @@ function start() {
   app.setAppUserModelId('app.deskpal');
 
   // ---- characters ----
-  const BUILTIN = path.join(__dirname, 'pack'), PACKS = path.join(DATA, 'packs');
-  function packs() {
-    const out = [];
-    for (const root of [BUILTIN, PACKS]) { let ds = []; try { ds = fs.readdirSync(root); } catch {}
-      for (const d of ds) { try { const p = JSON.parse(fs.readFileSync(path.join(root, d, 'pack.json'), 'utf8')); if (p.format === 'thatpet-pack/1' && p.animations.idle && /^[a-z0-9_-]+$/.test(p.id) && !out.some(o => o.id === p.id)) out.push({ id: p.id, name: String(p.name || p.id), dir: path.join(root, d), json: p }); } catch {} } }
-    return out;
-  }
-  function loadPack(id) {
-    const all = packs(), p = all.find(q => q.id === id) || all[0], std = all[0].json.animations, img = {};
-    for (const [k, v] of Object.entries(p.json.poses)) { const f = path.resolve(p.dir, v.file); if (f.startsWith(p.dir + path.sep) && /\.png$/i.test(f)) img[k] = fs.readFileSync(f); }
-    for (const [k, a] of Object.entries(std)) if (!p.json.animations[k] && a.frames.every(f => img[f[0]])) p.json.animations[k] = a;
-    for (const k of Object.keys(p.json.animations)) if (k[0] === '_' || !p.json.animations[k].frames?.length || !p.json.animations[k].frames.every(f => img[f[0]] && f[1] > 0)) delete p.json.animations[k];
-    return { pack: p.json, img };
+  const PACKS = path.join(DATA, 'packs'), packs = () => Packs.list(PACKS);
+  async function addCharacter(parent) {
+    const opt = { title: 'Add a character', buttonLabel: 'Add', properties: ['openFile'], filters: [{ name: 'Character pack', extensions: ['zip', 'rar'] }] };
+    const r = await (parent ? dialog.showOpenDialog(parent, opt) : dialog.showOpenDialog(opt)); if (r.canceled || !r.filePaths[0]) return null;
+    const p = await Packs.add(PACKS, r.filePaths[0]); set('pack', p.id); hiddenByUser = false; show(); return p;
   }
 
   // ---- pet window ----
@@ -61,7 +53,7 @@ function start() {
   }, 40);
   let dragTimer;
   const fromPet = e => pet && e.sender === pet.webContents, fromHub = e => hub && !hub.isDestroyed() && e.sender === hub.webContents;
-  ipcMain.handle('pet:init', e => fromPet(e) && { ...loadPack(cfg.pack), cfg, displays: areas(), tired: isTired() });
+  ipcMain.handle('pet:init', e => fromPet(e) && { ...Packs.load(PACKS, cfg.pack), cfg, displays: areas(), tired: isTired() });
   ipcMain.on('pet:ready', e => { if (!fromPet(e)) return; show(); const t = agents.top(); send('agent', t ? { state: t.state, label: t.label, project: t.project } : { state: 'idle' }); });
   ipcMain.on('pet:move', (e, r) => { if (fromPet(e) && [r.x, r.y, r.w, r.h].every(Number.isFinite)) { pet.setBounds({ x: Math.round(r.x), y: Math.round(r.y), width: Math.round(r.w), height: Math.round(r.h) }); } });
   ipcMain.on('pet:hit', (e, on) => { if (fromPet(e)) pet.setIgnoreMouseEvents(!on); });
@@ -152,7 +144,7 @@ function start() {
   }
 
   // ---- welcome / settings window ----
-  const state = () => ({ cfg, platform: process.platform, version: app.getVersion(), code: CS.status(), codeSeen: agents.lastCode, ext: Date.now() - extSeen < 45000, portError, desk, usage, packs: packs().map(({ id, name }) => ({ id, name })), login: app.getLoginItemSettings().openAtLogin });
+  const state = () => ({ cfg, platform: process.platform, version: app.getVersion(), code: CS.status(), codeSeen: agents.lastCode, ext: Date.now() - extSeen < 45000, portError, desk, usage, packs: packs().map(({ id, name, added }) => ({ id, name, added })), model: agents.lastModel, login: app.getLoginItemSettings().openAtLogin });
   function hubState() { if (hub && !hub.isDestroyed()) hub.webContents.send('state', state()); }
   function openHub(page) {
     if (hub && !hub.isDestroyed()) { hub.show(); hub.focus(); hub.webContents.send('page', page); return; }
@@ -168,6 +160,8 @@ function start() {
         case 'disconnect': CS.disconnect(); break;
         case 'usage': setUsage(!!v); break;
         case 'extension': { const d = extensionDir(); require('electron').clipboard.writeText(d); shell.openPath(d); return { dir: d }; }
+        case 'addPack': { const p = await addCharacter(hub); return { state: state(), added: p }; }
+        case 'removePack': Packs.remove(PACKS, String(v)); set('pack', cfg.pack === v && !packs().some(p => p.id === v) ? DEFAULTS.pack : cfg.pack); break;
         case 'packs': fs.mkdirSync(PACKS, { recursive: true }); shell.openPath(PACKS); break;
         case 'set': if (v && v.key in DEFAULTS && typeof v.value === typeof DEFAULTS[v.key]) set(v.key, v.value); break;
         case 'login': app.setLoginItemSettings({ openAtLogin: !!v }); break;
@@ -192,7 +186,7 @@ function start() {
       { label: 'Play surprise', click: () => { hiddenByUser = false; show(); send('pulse', { name: 'rare_surprise' }); } },
       { type: 'separator' }, chk('Walk around', 'wander'), chk('Speech bubbles', 'bubbles'),
       { label: 'Size', submenu: [['Small', .75], ['Normal', 1], ['Large', 1.4], ['Huge', 1.9]].map(([label, v]) => ({ label, type: 'radio', checked: cfg.size === v, click: () => set('size', v) })) },
-      { label: 'Characters', submenu: [...packs().map(p => ({ label: p.name, type: 'radio', checked: p.id === cfg.pack, click: () => set('pack', p.id) })), { type: 'separator' }, { label: 'Open characters folder', click: () => { fs.mkdirSync(PACKS, { recursive: true }); shell.openPath(PACKS); } }] },
+      { label: 'Characters', submenu: [...packs().map(p => ({ label: p.name, type: 'radio', checked: p.id === cfg.pack, click: () => set('pack', p.id) })), { type: 'separator' }, { label: 'Add character from file…', click: () => addCharacter().catch(e => dialog.showErrorBox('Could not add that character', e.message)) }, { label: 'Open characters folder', click: () => { fs.mkdirSync(PACKS, { recursive: true }); shell.openPath(PACKS); } }] },
       { type: 'separator' }, { label: 'Connect Claude…', click: () => openHub('connect') }, { label: 'Settings…', click: () => openHub('settings') },
       { type: 'separator' }, { label: 'Quit DeskPal', click: () => app.quit() }]);
   }

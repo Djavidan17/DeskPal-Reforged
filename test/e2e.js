@@ -10,7 +10,7 @@ const x = (...a) => execFileSync('xdotool', a.map(String), { env });
   let pet, hub; for (let i = 0; i < 60 && !(pet && hub); i++) { for (const w of app.windows()) { if (w.url().includes('pet.html')) pet = w; if (w.url().includes('hub.html')) hub = w; } await zz(100); }
   for (const w of [pet, hub]) w.on('pageerror', e => { console.log('PAGEERROR', e.message); process.exitCode = 1; });
   await pet.waitForFunction(() => window.engine);
-  const anim = () => pet.evaluate(() => engine.anim), until = async (f, m, t = 6000) => { const end = Date.now() + t; let v; while (Date.now() < end) { v = await f(); if (v) return ok(true, m); await zz(40); } ok(false, m + ' (got ' + await anim() + ')'); };
+  const anim = () => pet.evaluate(() => engine.anim), until = async (f, m, t = 6000) => { const end = Date.now() + t; let v; while (Date.now() < end) { v = await f().catch(() => 0); if (v) return ok(true, m); await zz(40); } ok(false, m + ' (got ' + await anim() + ')'); };
   const is = (a, t) => until(async () => (await anim()) === a, 'plays ' + a, t); const shot = n => spawnSync('import', ['-window', 'root', `${out}/${n}.png`], { env });
   const bubble = () => pet.evaluate(() => document.querySelector('#b.on')?.textContent || '');
   await pet.evaluate(() => { engine.setWander(false); engine.rand = () => .5; });
@@ -64,6 +64,13 @@ const x = (...a) => execFileSync('xdotool', a.map(String), { env });
   }
   if (!only || only === 'settings') {
     console.log('Settings'); await app.evaluate(() => T.openHub('settings')); await zz(200); hub = app.windows().find(w => w.url().includes('hub.html')); await hub.click('[data-p=settings]'); await hub.fill('#size', '1.4'); await until(() => pet.evaluate(() => engine.size === 1.4), 'size changes live'); await hub.uncheck('[data-k=bubbles]'); await zz(200); ok(JSON.parse(fs.readFileSync(tmp + '/data/settings.json')).bubbles === false, 'settings are saved');
+    const pk = tmp + '/opus56'; fs.cpSync(root + '/src/pack/opus55', pk, { recursive: true }); const pj = JSON.parse(fs.readFileSync(pk + '/pack.json')); pj.id = 'opus56'; pj.name = 'Opus 5.6'; fs.writeFileSync(pk + '/pack.json', JSON.stringify(pj)); execFileSync('zip', ['-qr0', tmp + '/c.zip', 'opus56'], { cwd: tmp }); fs.writeFileSync(tmp + '/bad.zip', 'nope');
+    const pick = f => app.evaluate(({ dialog }, f) => { dialog.showOpenDialog = async () => ({ canceled: !f, filePaths: f ? [f] : [] }); }, f), msg = () => hub.textContent('#packS'), petId = () => pet.evaluate(() => api.init().then(r => r.pack.id));
+    await pick(tmp + '/bad.zip'); await hub.click('#addB'); await until(async () => /not a .zip/.test(await msg()), 'a wrong file is explained'); await pick(null); await hub.click('#addB');
+    await pick(tmp + '/c.zip'); await hub.click('#addB'); await until(async () => (await msg()) === 'Opus 5.6 was added.', 'Add character: zip'); await until(async () => (await petId()) === 'opus56' && await pet.evaluate(() => !!window.engine), 'she switches to it'); await hub.screenshot({ path: out + '/hub-character.png' });
+    await hub.click('#rmB'); await until(async () => (await petId()) === 'opus55', 'removing it brings back the built-in one'); ok(!(await hub.isVisible('#rmB')), 'the built-in one cannot be removed');
+    if (process.env.RAR) { await pick(process.env.RAR); await hub.click('#addB'); await until(async () => /^Opus 5.5 was added/.test(await msg()), 'Add character: the original .rar'); }
+    hook('SessionStart', { source: 'startup', model: 'claude-opus-5-6' }); await hub.evaluate(() => act('refresh')); ok(/Opus 5\.6/.test(await hub.textContent('#codeS')), 'shows the Claude model in use'); hook('SessionEnd', { reason: 'other' });
     await hub.click('#useB'); await zz(200); ok(JSON.parse(fs.readFileSync(tmp + '/claude/settings.json')).statusLine.command.endsWith('deskpal-hook statusline'), 'usage line connects'); await hub.screenshot({ path: out + '/hub-settings.png' });
     await hub.click('[data-p=connect]'); await hub.click('#codeB'); await zz(300); assert.deepEqual(JSON.parse(fs.readFileSync(tmp + '/claude/settings.json')), { model: 'opus' }); ok(true, 'disconnect restores the original settings');
     const cpu = async () => (await app.evaluate(({ app }) => app.getAppMetrics().reduce((a, m) => a + m.cpu.percentCPUUsage, 0))); await cpu(); await zz(4000); console.log('  idle cpu % (software rendering here):', (await cpu()).toFixed(1));

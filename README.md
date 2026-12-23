@@ -2,6 +2,7 @@
 A desktop pet that reacts to Claude Code and Claude chat. Personal build. Character art: "Opus 5.5" by ThatLev (thatpet.app), for personal use; do not redistribute.
 
 - `src/engine.js` movement, physics, animation · `src/agents.js` events to pet state · `src/claude-settings.js` hook install/removal
+- `src/packs.js` characters: list, load, add from .zip/.rar
 - `native/hook.c` tiny program Claude Code runs per event (named pipe to the pet) · `native/watch.cpp` reads the Claude desktop window via Windows UI Automation
 - `extension/` Chrome/Edge extension for claude.ai
 

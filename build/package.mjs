@@ -5,6 +5,7 @@ fs.rmSync(app, { recursive: true, force: true }); fs.rmSync(stage, { recursive: 
 execFileSync('unzip', ['-q', zip, '-d', app]); fs.rmSync(app + '/resources/default_app.asar', { force: true });
 for (const f of fs.readdirSync(app + '/locales')) if (f !== 'en-US.pak') fs.rmSync(app + '/locales/' + f);
 fs.cpSync(root + '/src', stage + '/src', { recursive: true }); const { name, productName, version, main } = JSON.parse(fs.readFileSync(root + '/package.json')); fs.writeFileSync(stage + '/package.json', JSON.stringify({ name, productName, version, main }));
+for (const d of ['fflate', 'node-unrar-js']) fs.cpSync(root + '/node_modules/' + d, stage + '/node_modules/' + d, { recursive: true });
 await asar.createPackage(stage, app + '/resources/app.asar'); fs.rmSync(stage, { recursive: true });
 fs.mkdirSync(app + '/resources/bin'); for (const f of ['deskpal-hook.exe', 'deskpal-watch.exe']) fs.copyFileSync(root + '/build/bin/' + f, app + '/resources/bin/' + f);
 fs.cpSync(root + '/extension', app + '/resources/extension', { recursive: true });

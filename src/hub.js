@@ -4,7 +4,7 @@ const st = (el, t, c = '') => { el.textContent = t; el.className = 'st ' + c; };
 async function act(a, v) { const r = await api.hub(a, v); if (!r) return; $('err').textContent = r.error || ''; if (r.state) draw(r.state); return r; }
 function draw(s) {
   S = s; const c = s.code;
-  st($('codeS'), c.error || (c.connected ? 'Connected. New sessions pick it up; restart any that are open.' : c.found ? 'Found on this computer' : 'Not found yet. You can still connect it now.'), c.error ? 'bad' : c.connected ? 'ok' : '');
+  st($('codeS'), c.error || (c.connected && s.model ? `Connected. Last used with ${s.model}.` : c.connected ? 'Connected. New sessions pick it up; restart any that are open.' : c.found ? 'Found on this computer' : 'Not found yet. You can still connect it now.'), c.error ? 'bad' : c.connected ? 'ok' : '');
   $('codeB').textContent = c.connected ? 'Disconnect' : 'Connect'; $('codeB').className = c.connected ? 'q' : '';
   st($('extS'), s.portError ? 'Another program is using port 47655, so the browser cannot reach DeskPal.' : s.ext ? 'Connected' : 'Needs a small browser extension (one-time setup)', s.portError ? 'bad' : s.ext ? 'ok' : '');
   $('deskC').hidden = s.platform !== 'win32';
@@ -12,6 +12,7 @@ function draw(s) {
   for (const i of document.querySelectorAll('[data-k]')) i.checked = s.cfg[i.dataset.k];
   $('size').value = s.cfg.size; $('login').checked = s.login;
   $('pack').replaceChildren(...s.packs.map(p => new Option(p.name, p.id, false, p.id === s.cfg.pack)));
+  $('rmB').hidden = !(s.packs.find(p => p.id === s.cfg.pack) || {}).added;
   const u = s.usage, w = x => x && Number.isFinite(x.used_percentage) ? Math.round(x.used_percentage) + '%' : '–';
   $('useS').textContent = c.usage ? (u ? `Plan used: 5 hours ${w(u.h5)}, week ${w(u.d7)}. She gets tired when it runs low.` : 'Connected. Waiting for Claude Code to report your plan usage.') : c.otherStatusLine ? 'You have your own Claude Code status line, and she needs that slot to read plan usage.' : 'She gets tired when your Claude plan runs low. Adds a usage line to Claude Code.';
   $('useB').textContent = c.usage ? 'Disconnect' : 'Connect'; $('useB').className = c.usage ? 'q' : ''; $('useB').hidden = c.otherStatusLine;
@@ -19,7 +20,9 @@ function draw(s) {
 document.addEventListener('click', async e => {
   const b = e.target.closest('button'); if (!b) return;
   if (b.dataset.p) page(b.dataset.p); else if (b.dataset.d) act('demo', b.dataset.d);
-  else if (b.id === 'codeB') act(S.code.connected ? 'disconnect' : 'connect'); else if (b.id === 'useB') act('usage', !S.code.usage); else if (b.id === 'packB') act('packs'); else if (b.id === 'done') act('done');
+  else if (b.id === 'codeB') act(S.code.connected ? 'disconnect' : 'connect'); else if (b.id === 'useB') act('usage', !S.code.usage); else if (b.id === 'packB') act('packs'); else if (b.id === 'rmB') { await act('removePack', S.cfg.pack); st($('packS'), 'Removed.'); }
+  else if (b.id === 'addB') { b.disabled = true; try { const r = await act('addPack'); if (r && r.error) { $('err').textContent = ''; st($('packS'), r.error, 'bad'); } else if (r && r.added) st($('packS'), `${r.added.name} was ${r.added.updated ? 'updated' : 'added'}.`, 'ok'); } finally { b.disabled = false; } }
+  else if (b.id === 'done') act('done');
   else if (b.id === 'extB') { const r = await act('extension'); if (r && r.dir) { $('extD').textContent = r.dir; $('extH').hidden = false; } }
 });
 document.addEventListener('change', e => { const t = e.target; if (t.dataset.k) act('set', { key: t.dataset.k, value: t.checked }); else if (t.id === 'login') act('login', t.checked); else if (t.id === 'pack') act('set', { key: 'pack', value: t.value }); });

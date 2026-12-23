@@ -41,6 +41,7 @@ jobs:
           (cd dist && zip -qr ../out/DeskPal-Portable-Windows.zip DeskPal-Portable)
           wait $!; ls -l out
           x86_64-w64-mingw32-gcc -Os -s -municode -mwindows native/fake-claude.c -o test-tools/claude.exe
+          cp -r src/pack/opus55 dist/character && sed -i 's/"id": "opus55"/"id": "test-character"/' dist/character/pack.json && (cd dist && zip -qr ../test-tools/character.zip character)
       - uses: actions/upload-artifact@v4
         with: { name: release-files, path: out/, compression-level: 0, retention-days: 7, if-no-files-found: error }
       - uses: actions/upload-artifact@v4

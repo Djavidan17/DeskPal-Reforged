@@ -71,3 +71,20 @@ test('settings: merge, idempotent, backup, clean removal, refuses broken files',
   fs.writeFileSync(f, JSON.stringify({ statusLine: { type: 'command', command: 'theirs' } })); assert.throws(() => CS.connectUsage('/x/deskpal-hook')); fs.writeFileSync(f, '{ // no'); assert.throws(() => CS.connect('x')); assert.equal(fs.readFileSync(f, 'utf8'), '{ // no');
   fs.unlinkSync(f); CS.connect('/x/deskpal-hook'); assert(CS.status().connected); CS.disconnect(); assert.deepEqual(JSON.parse(fs.readFileSync(f)), {});
 });
+
+const Packs = require('../src/packs'), { zipSync } = require('fflate'); const { modelName } = require('../src/agents');
+const packFiles = (edit = () => {}, prefix = 'my/') => { const d = path.join(__dirname, '../src/pack/opus55'), j = JSON.parse(fs.readFileSync(d + '/pack.json')); j.id = 'opus56'; j.name = 'Opus 5.6'; const f = {}; for (const p of Object.values(j.poses)) f[prefix + p.file] = fs.readFileSync(path.join(d, p.file)); edit(j, f); f[prefix + 'pack.json'] = Buffer.from(JSON.stringify(j)); return f; };
+const tmpd = () => fs.mkdtempSync(path.join(os.tmpdir(), 'pk-')), zipAt = (d, f) => { const p = path.join(d, 'c.zip'); fs.writeFileSync(p, zipSync(f, { level: 0 })); return p; };
+test('characters: add a zip, switch, update, remove', async () => {
+  const d = tmpd(), P = d + '/packs'; assert.deepEqual(await Packs.add(P, zipAt(d, packFiles((j, f) => { f['my/evil.exe'] = Buffer.from('MZ'); f['__MACOSX/my/pack.json'] = Buffer.from('x'); }))), { id: 'opus56', name: 'Opus 5.6', updated: false });
+  assert.deepEqual(Packs.list(P).map(p => p.name), ['Opus 5.5', 'Opus 5.6']); assert(!fs.existsSync(P + '/opus56/evil.exe')); assert.equal(Object.keys(Packs.load(P, 'opus56').img).length, 41); assert.equal(Packs.load(P, 'gone').pack.id, 'opus55');
+  assert((await Packs.add(P, zipAt(d, packFiles(j => { j.name = 'New'; }, '')))).updated); Packs.remove(P, 'opus56'); assert.equal(Packs.list(P).length, 1); Packs.remove(P, 'opus55'); assert.equal(Packs.list(P).length, 1); assert.deepEqual(fs.readdirSync(P), []);
+});
+test('characters: clear refusals, and the old one survives a failed update', async () => {
+  const d = tmpd(), P = d + '/packs'; await Packs.add(P, zipAt(d, packFiles())); const no = async (edit, re) => { await assert.rejects(Packs.add(P, zipAt(d, packFiles(edit))), re); assert.equal(Packs.load(P, 'opus56').pack.name, 'Opus 5.6'); };
+  await no(j => { j.id = '../x'; }, /id made of/); await no(j => { j.poses.fall.file = '../../x.png'; }, /outside/); await no(j => { j.poses.fall.file = 'C:/x.png'; }, /outside/); await no((j, f) => { delete f['my/poses/fall.png']; }, /missing/); await no((j, f) => { f['my/poses/fall.png'] = Buffer.from('hello, not a picture at all'); }, /real PNG/); await no(j => { j.canvas = 256; }, /256/); await no(j => { delete j.poses.climb_1; }, /climb_1/); await no(j => { j.animations.idle.frames = [['nope', 1]]; }, /idle/); await no((j, f) => { f['two/pack.json'] = Buffer.from('{}'); }, /more than one/);
+  fs.writeFileSync(d + '/n.zip', 'plain text'); await assert.rejects(Packs.add(P, d + '/n.zip'), /not a .zip/); fs.writeFileSync(d + '/n.zip', zipSync({ 'a.txt': Buffer.from('x') })); await assert.rejects(Packs.add(P, d + '/n.zip'), /no pack.json/); fs.writeFileSync(d + '/n.zip', 'PK\x03\x04junk'); await assert.rejects(Packs.add(P, d + '/n.zip'), /could not be read/); fs.writeFileSync(d + '/n.rar', 'Rar!junk'); await assert.rejects(Packs.add(P, d + '/n.rar'), /could not be read/);
+  assert(!fs.readdirSync(P).some(x => x[0] === '.'));
+});
+test('model names, including Opus 5.6', () => { for (const [a, b] of [['claude-opus-5-6', 'Opus 5.6'], ['claude-opus-5-6[1m]', 'Opus 5.6'], ['claude-haiku-4-5-20251001', 'Haiku 4.5'], ['claude-opus-4-20250514', 'Opus 4'], ['us.anthropic.claude-sonnet-5-6-v1:0', 'Sonnet 5.6'], ['other', '']]) assert.equal(modelName(a), b); });
+if (process.env.RAR) test('characters: the original .rar file', async () => { const d = tmpd(); assert.equal((await Packs.add(d, process.env.RAR)).name, 'Opus 5.5'); assert.equal(Object.keys(Packs.load(d, 'opus55').img).length, 41); });
