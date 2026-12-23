@@ -6,6 +6,9 @@ A desktop pet that reacts to Claude Code and Claude chat. Personal build. Charac
 - `extension/` Chrome/Edge extension for claude.ai
 
 Run from source: `npm install && npx electron .` (run `build/native.sh` first). Tests: `node --test test/unit.test.js`, `test/run-e2e.sh <dir> [code|mouse|chat|settings]`.
-Windows build: `build/native.sh` (needs mingw-w64), `node build/package.mjs <electron-win32-x64.zip> dist`, then `makensis -DAPP=<abs>/dist/DeskPal -DOUT=<abs>/DeskPal-Setup.exe build/installer.nsi`.
+Windows build: `build/native.sh` (needs mingw-w64), `node build/package.mjs <electron-win32-x64.zip> dist`, then `makensis -DVERSION=<version> -DAPP=<abs>/dist/DeskPal -DOUT=<abs>/DeskPal-Setup.exe build/installer.nsi`.
 
 Claude desktop app in another language: edit the button names in `%APPDATA%\DeskPal\desktop-labels.json`.
+
+## Releasing
+Set the new version in `package.json` (`npm version <x.y.z> --no-git-tag-version`), update `RELEASE_NOTES.md`, push to `main`, then on GitHub: Actions > Release > Run workflow. It builds, installs and drives the app on a real Windows machine, and publishes only if that passes. Untick "Publish" for a trial run.

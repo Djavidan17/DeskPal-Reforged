@@ -22,7 +22,7 @@ Section
   WriteUninstaller "$INSTDIR\Uninstall DeskPal.exe"
   CreateShortcut "$SMPROGRAMS\DeskPal.lnk" "$INSTDIR\DeskPal.exe"
   WriteRegStr HKCU "${UN}" "DisplayName" "DeskPal"
-  WriteRegStr HKCU "${UN}" "DisplayVersion" "1.0.0"
+  WriteRegStr HKCU "${UN}" "DisplayVersion" "${VERSION}"
   WriteRegStr HKCU "${UN}" "DisplayIcon" "$INSTDIR\DeskPal.exe"
   WriteRegStr HKCU "${UN}" "UninstallString" '"$INSTDIR\Uninstall DeskPal.exe"'
   WriteRegDWORD HKCU "${UN}" "NoModify" 1
