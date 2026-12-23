@@ -125,7 +125,7 @@
       const d = this.display();
       if (this.mode === 'drag') this.tickDrag(dt);
       else if (this.mode === 'air') this.tickAir(dt);
-      else if (this.mode === 'crouch') { if (this.done) { this.mode = 'air'; this.jumping = true; this.fallFrom = this.y; this.throwSpeed = 0; this.vy = -640; this.vx = this.jumpDir * 210; this.play('jump_air'); } }
+      else if (this.mode === 'crouch') { if (this.done || this.aT > 800) { this.mode = 'air'; this.jumping = true; this.fallFrom = this.y; this.throwSpeed = 0; this.vy = -640; this.vx = this.jumpDir * 210; this.play('jump_air'); } }
       else if (this.mode === 'climb') this.tickClimb(dt, d);
       else if (this.mode === 'ceiling') this.tickCeiling(dt, d);
       else this.tickGround(dt, d);
@@ -161,8 +161,8 @@
     }
     tickGround(dt, d) {
       this.y = this.floorOf(d);
-      if (this.landing) { if (!this.done) return; this.landing = false; this.nextShot(); return; }
-      if (this.shot) { if (!this.done) return; this.shot = null; this.nextShot(); return; }
+      if (this.landing) { if (!this.done && this.aT < 4000) return; this.landing = false; this.nextShot(); return; }
+      if (this.shot) { if (!this.done && this.aT < 15000) return; this.shot = null; this.nextShot(); return; }
       if (this.queue.length) { this.nextShot(); return; }
       if (this.busy()) { this.act = null; this.lastActive = this.now; this.play(this.base()); return; }
       if (!this.asleep && this.now - this.lastActive > SLEEP_AFTER) { this.asleep = true; this.act = null; }
@@ -172,7 +172,7 @@
         if (a.kind === 'walk') {
           const dir = Math.sign(a.to - this.x); this.x += dir * 62 * Math.sqrt(this.size) * dt; this.play(dir < 0 ? 'walk_left' : 'walk_right');
           if ((a.to - this.x) * dir <= 0) { this.x = a.to; this.act = null; if (a.climb) this.startClimb(a.climb, d); else { this.play('idle'); this.nextDecision = this.now + 1500 + this.rand() * 5000; } }
-        } else if (a.kind === 'timed' && (this.now >= a.until || (a.once && this.done))) { this.act = null; this.play(this.base()); this.nextDecision = this.now + 2000 + this.rand() * 5000; }
+        } else if (a.kind === 'timed' && (this.now >= a.until || (a.once && (this.done || this.aT > 15000)))) { this.act = null; this.play(this.base()); this.nextDecision = this.now + 2000 + this.rand() * 5000; }
         return;
       }
       this.play(this.base());

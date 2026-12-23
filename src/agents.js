@@ -23,6 +23,11 @@ function toolLabel(name = '', input = {}) {
   return name ? 'Using ' + name.slice(0, 22) : 'Working';
 }
 
+// "claude-opus-5-6[1m]" -> "Opus 5.6". Works for any Claude model, including ones released later.
+function modelName(id) {
+  const m = /claude-([a-z]+)-(\d{1,2})(?:-(\d{1,2}))?(?![\d])/.exec(String(id || '')); return m ? m[1][0].toUpperCase() + m[1].slice(1) + ' ' + m[2] + (m[3] ? '.' + m[3] : '') : '';
+}
+
 class Agents extends EventEmitter {
   constructor(now = Date.now) { super(); this.now = now; this.sessions = new Map(); this.out = ''; this.lastCode = 0; }
   get(id, source) {
@@ -44,7 +49,7 @@ class Agents extends EventEmitter {
     const s = this.get(id, 'code'); this.lastCode = this.now();
     if (ev.hwnd) s.hwnd = ev.hwnd;
     if (ev.cwd) s.project = base(ev.cwd);
-    if (ev.model) s.model = typeof ev.model === 'string' ? ev.model : ev.model.id;
+    if (ev.model && !ev.agent_id) this.lastModel = modelName(typeof ev.model === 'string' ? ev.model : ev.model.id) || this.lastModel;
     const agent = ev.agent_id || '', tid = ev.tool_use_id || ev.tool_name;
     const approved = () => s.state === 'attention' && s.att && s.att.agent === agent && s.att.tool === ev.tool_name;
     switch (e) {
@@ -142,4 +147,4 @@ class Agents extends EventEmitter {
     const key = JSON.stringify(st); if (key !== this.out) { this.out = key; this.emit('state', st); }
   }
 }
-module.exports = { Agents, toolLabel };
+module.exports = { Agents, toolLabel, modelName };
