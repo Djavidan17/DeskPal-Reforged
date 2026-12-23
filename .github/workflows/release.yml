@@ -1,0 +1,76 @@
+name: Release
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish the release (untick for a trial run)
+        type: boolean
+        default: true
+permissions:
+  contents: read
+concurrency: release
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - id: v
+        name: Check the version is new
+        env: { GH_TOKEN: '${{ github.token }}', PUBLISH: '${{ inputs.publish }}' }
+        run: |
+          V=$(node -p "require('./package.json').version"); echo "version=$V" >> "$GITHUB_OUTPUT"
+          if [ "$PUBLISH" = true ] && gh release view "v$V" >/dev/null 2>&1; then echo "::error::v$V is already released. Raise the version in package.json first."; exit 1; fi
+      - run: npm ci
+      - run: node --test test/unit.test.js
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends gcc-mingw-w64-x86-64 g++-mingw-w64-x86-64 nsis
+      - run: build/native.sh
+      - name: Package
+        env: { VERSION: '${{ steps.v.outputs.version }}' }
+        run: |
+          E=$(node -p "require('electron/package.json').version"); Z=electron-v$E-win32-x64.zip
+          curl -fsSLO "https://github.com/electron/electron/releases/download/v$E/$Z"
+          echo "$(node -p "require('electron/checksums.json')['$Z']")  $Z" | sha256sum -c -
+          node build/package.mjs "$Z" "$PWD/dist"; mkdir out test-tools
+          (cd build && makensis -V2 -DVERSION="$VERSION" -DAPP="$OLDPWD/dist/DeskPal" -DOUT="$OLDPWD/out/DeskPal-Setup.exe" installer.nsi) &
+          cp -r dist/DeskPal dist/DeskPal-Portable && cp build/portable-readme.txt "dist/DeskPal-Portable/READ ME FIRST.txt"
+          (cd dist && zip -qr ../out/DeskPal-Portable-Windows.zip DeskPal-Portable)
+          wait $!; ls -l out
+          x86_64-w64-mingw32-gcc -Os -s -municode -mwindows native/fake-claude.c -o test-tools/claude.exe
+          cp -r src/pack/opus55 dist/character && sed -i 's/"id": "opus55"/"id": "test-character"/' dist/character/pack.json && (cd dist && zip -qr ../test-tools/character.zip character)
+      - uses: actions/upload-artifact@v4
+        with: { name: release-files, path: out/, compression-level: 0, retention-days: 7, if-no-files-found: error }
+      - uses: actions/upload-artifact@v4
+        with: { name: test-tools, path: test-tools/, retention-days: 1 }
+  windows-test:
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - uses: actions/download-artifact@v4
+        with: { name: release-files, path: out }
+      - uses: actions/download-artifact@v4
+        with: { name: test-tools, path: test-tools }
+      - run: node test/windows.mjs out test-tools shots
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: windows-screenshots, path: shots/, retention-days: 7 }
+  publish:
+    if: inputs.publish
+    needs: [build, windows-test]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: release-files, path: out }
+      - env: { GH_TOKEN: '${{ github.token }}', VERSION: '${{ needs.build.outputs.version }}' }
+        run: gh release create "v$VERSION" out/* --target "$GITHUB_SHA" --title "DeskPal $VERSION" --notes-file RELEASE_NOTES.md
