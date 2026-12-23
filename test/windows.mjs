@@ -22,8 +22,10 @@ try {
   const anim = () => pet('engine.anim'), is = (a, t) => until(async () => (await anim()) === a, 'plays ' + a, t); await is('idle'); await zz(1500); shot('1-start');
 
   console.log('Claude desktop app (stand-in window, real Windows accessibility)'); const fake = spawn(path.join(tools, 'claude.exe')); const seen = [], t0 = Date.now(); let card = '';
-  while (Date.now() - t0 < 17000) { const a = await anim(); if (seen.at(-1) !== a) seen.push(a); const c = await hub("document.getElementById('deskS').textContent"); if (/Connected/.test(c)) card = c; await zz(80); }
+  let cloud = false;
+  while (Date.now() - t0 < 22000) { const a = await anim(); if (seen.at(-1) !== a) seen.push(a); const c = await hub("document.getElementById('deskS').textContent"); if (/Connected/.test(c)) card = c; if (await pet("document.querySelector('#b.on')?.textContent || ''") === 'Working in the cloud') cloud = true; await zz(80); }
   console.log('     ', seen.join(' > ')); fake.kill(); ok(card, 'settings show the desktop app as connected'); for (const a of ['thinking', 'attention', 'grateful', 'celebrating']) ok(seen.includes(a), 'desktop app: ' + a);
+  ok(cloud, 'desktop app: a project thread showing Working'); ok(seen.lastIndexOf('celebrating') > seen.lastIndexOf('working'), 'desktop app: celebrates when the thread is done');
 
   console.log('Claude Code'); await hub("document.getElementById('codeB').click()"); await until(() => hub("/^Connected/.test(document.getElementById('codeS').textContent)"), 'connects');
   const hooks = JSON.parse(fs.readFileSync(cfg)).hooks, hook = (e, o = {}) => { const h = hooks[e][0].hooks[0], t = Date.now(), r = spawnSync(h.command, h.args, { input: JSON.stringify({ session_id: 's', hook_event_name: e, cwd: 'C:\\work\\my-site', ...o }) }); assert.equal(r.status, 0); assert.equal(String(r.stdout), ''); console.log(`      ${e} hook took ${Date.now() - t} ms`); };

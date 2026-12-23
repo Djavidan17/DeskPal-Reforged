@@ -62,6 +62,9 @@ const x = (...a) => execFileSync('xdotool', a.map(String), { env });
     await page.evaluate(() => { u.innerHTML = '<button>Allow once</button><button>Deny</button>'; }); await is('attention');
     const p2 = await ctx.newPage(); await p2.goto('about:blank'); await app.evaluate(() => T.jump()); await until(() => page.evaluate(() => document.visibilityState === 'visible'), 'click on the pet brings the chat tab forward');
     await page.evaluate(() => { u.innerHTML = '<button aria-label="Stop response">x</button>'; }); await is('grateful'); await page.evaluate(() => { u.innerHTML = ''; }); await is('celebrating');
+    console.log('  project thread at work in the cloud (Working badge)');
+    await page.evaluate(() => { u.innerHTML = '<p>Working</p><div><span>Working…</span></div>'; }); await until(async () => await bubble() === 'Working in the cloud', 'bubble: Working in the cloud'); await is('working');
+    await page.evaluate(() => { u.innerHTML = '<span>Done</span>'; }); await is('celebrating', 9000);
     const evil = await page.request.post(`http://127.0.0.1:${port}/chat`, { data: {}, headers: { origin: 'https://evil.example' } }); ok(evil.status() === 403, 'other websites are refused');
     await page.close(); await until(() => app.evaluate(() => ![...T.agents.sessions.keys()].some(k => k.startsWith('chat:'))), 'closing the tab ends the session'); await ctx.close();
   }

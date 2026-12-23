@@ -17,6 +17,8 @@ let chain = Promise.resolve(); // keeps messages in order
 chrome.runtime.onMessage.addListener((m, from) => {
   if (!from.tab) return;
   wait(); if (m.kind === 'hello') return;
-  chain = chain.then(() => post('/chat', { session: 'tab-' + from.tab.id, tab: from.tab.id, kind: m.kind, tool: m.tool })).catch(() => {});
+  // A project thread at work in the cloud is its own session, next to this tab's own chat.
+  const cloud = /^cloud(-|$)/.test(m.kind), kind = cloud ? (m.kind.slice(6) || 'cloud') : m.kind;
+  chain = chain.then(() => post('/chat', { session: (cloud ? 'cloud-' : 'tab-') + from.tab.id, tab: from.tab.id, kind, tool: m.tool })).catch(() => {});
 });
-chrome.tabs.onRemoved.addListener(id => { chain = chain.then(() => post('/chat', { session: 'tab-' + id, kind: 'closed' })).catch(() => {}); });
+chrome.tabs.onRemoved.addListener(id => { chain = chain.then(() => post('/chat', { session: 'tab-' + id, kind: 'closed' })).then(() => post('/chat', { session: 'cloud-' + id, kind: 'closed' })).catch(() => {}); });

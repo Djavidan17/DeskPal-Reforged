@@ -10,7 +10,8 @@ A desktop pet that reacts to Claude Code and Claude chat. DeskPal ships with no 
 Run from source: `npm install && npx electron .` (run `build/native.sh` first). Tests: `node --test test/unit.test.js`, `test/run-e2e.sh <dir> [code|mouse|chat|settings]`.
 Windows build: `build/native.sh` (needs mingw-w64), `node build/package.mjs <electron-win32-x64.zip> dist`, then `makensis -DVERSION=<version> -DAPP=<abs>/dist/DeskPal -DOUT=<abs>/DeskPal-Setup.exe build/installer.nsi`.
 
-Claude desktop app in another language: edit the button names in `%APPDATA%\DeskPal\desktop-labels.json`.
+Claude project threads run in the cloud, so no hook fires on this PC: the pet reacts while a thread shows a **Working** badge, in the desktop app (`native/watch.cpp`) or on claude.ai (`extension/content.js`).
+Claude desktop app in another language, or a badge it misses: add the names to `%APPDATA%\DeskPal\desktop-labels.json` (`stop`, `ask`, `working`; they add to the built-in lists). Settings > Show what she sees (`deskpal-watch names`) lists the button and badge names in the Claude window.
 
 ## Releasing
 Set the new version in `package.json` (`npm version <x.y.z> --no-git-tag-version`) and update `RELEASE_NOTES.md` in the same pull request. Merging it to `main` starts the Release workflow: it builds, installs and drives the app on a real Windows machine, and publishes only if that passes. DeskPal (1.2.0 and later) finds the new release within 4 hours, or at once with Settings > Updates > Check now, downloads it, and asks to restart.

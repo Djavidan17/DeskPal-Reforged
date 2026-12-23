@@ -1,12 +1,17 @@
 const { app, BrowserWindow, Tray, Menu, screen, ipcMain, shell, nativeImage, dialog } = require('electron');
 const fs = require('fs'), path = require('path'), net = require('net'), http = require('http'), os = require('os');
-const { spawn, execFileSync } = require('child_process');
+const { spawn, execFile, execFileSync } = require('child_process');
 const { Agents } = require('./agents'); const CS = require('./claude-settings'); const Packs = require('./packs'); const { Updater, PORTABLE_PS1 } = require('./updater');
 
 const WIN = process.platform === 'win32', PORT = +process.env.DESKPAL_PORT || 47655;
 if (process.env.DESKPAL_DATA) app.setPath('userData', process.env.DESKPAL_DATA);
 const DATA = app.getPath('userData'), RES = app.isPackaged ? process.resourcesPath : path.join(__dirname, '..');
 const exe = n => n + (WIN ? '.exe' : '');
+const DESKTOP_LABELS = {
+  stop: ['Stop response', 'Stop generating', 'Stop Claude', 'Stop', 'Interrupt', 'Interrupt Claude'],
+  ask: ['Allow once', 'Always allow', 'Allow for this chat'],
+  working: ['Working', 'Working…', 'Working...', 'Claude is working', 'Claude is working…', 'Thread is working'],
+};
 const BIN = app.isPackaged ? path.join(RES, 'bin') : path.join(RES, 'build/bin');
 const HOOK = path.join(DATA, 'bin', exe('deskpal-hook'));
 
@@ -139,13 +144,20 @@ function start() {
   let watcher;
   function watchDesktop() {
     if (!WIN || !cfg.desktop || watcher || quitting) return;
-    let labels = { stop: ['Stop response', 'Stop generating', 'Stop Claude', 'Stop'], ask: ['Allow once', 'Always allow', 'Allow for this chat'] };
-    const lf = path.join(DATA, 'desktop-labels.json'); // editable, for other interface languages
-    try { labels = { ...labels, ...JSON.parse(fs.readFileSync(lf, 'utf8')) }; } catch { try { fs.mkdirSync(DATA, { recursive: true }); if (!fs.existsSync(lf)) fs.writeFileSync(lf, JSON.stringify(labels, null, 2)); } catch {} }
-    const w = watcher = spawn(watchExe, ['watch', labels.stop.join(';'), labels.ask.join(';')], { windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] }); let buf = '';
+    const labels = desktopLabels();
+    const w = watcher = spawn(watchExe, ['watch', labels.stop.join(';'), labels.ask.join(';'), labels.working.join(';')], { windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] }); let buf = '';
     w.stdout.on('data', d => { buf += d; for (let i; (i = buf.indexOf('\n')) >= 0; buf = buf.slice(i + 1)) try { const m = JSON.parse(buf.slice(0, i)); if (m.error) { desk = { present: false, error: m.error }; hubState(); continue; } const ch = m.present !== desk.present || m.blocked !== desk.blocked; desk = m; if (!m.blocked) agents.desktop(m); if (ch) hubState(); } catch {} });
     w.on('error', () => {}); w.stdin.on('error', () => {});
     w.on('close', () => { if (watcher === w) watcher = null; agents.desktop(null); if (!quitting) setTimeout(watchDesktop, 15000); });
+  }
+  // stop: Stop buttons of a reply in progress. ask: approval buttons. working: badges of a project
+  // thread at work in the cloud (any element with exactly that name). The file adds to these lists.
+  function desktopLabels() {
+    const def = DESKTOP_LABELS, lf = path.join(DATA, 'desktop-labels.json'); let mine = {};
+    try { mine = JSON.parse(fs.readFileSync(lf, 'utf8')); } catch {}
+    const out = {}; for (const k in def) out[k] = [...new Set([...def[k], ...(Array.isArray(mine[k]) ? mine[k].filter(x => typeof x === 'string' && x && !x.includes(';')) : [])])];
+    try { if (!fs.existsSync(lf) || !Array.isArray(mine.working)) { fs.mkdirSync(DATA, { recursive: true }); fs.writeFileSync(lf, JSON.stringify(out, null, 2)); } } catch {}
+    return out;
   }
   function stopWatch() { const w = watcher; watcher = null; if (w) w.stdin.end(); desk = { present: false }; agents.desktop(null); }
 
@@ -203,6 +215,13 @@ function start() {
         case 'connect': installHook(); CS.connect(HOOK); break;
         case 'disconnect': CS.disconnect(); break;
         case 'usage': setUsage(!!v); break;
+        case 'desktopNames': { // what the Claude window shows, to add a missing label to desktop-labels.json
+          if (!WIN) return {};
+          const out = await new Promise(r => execFile(watchExe, ['names'], { windowsHide: true, timeout: 20000, maxBuffer: 4e6 }, (e, so) => r(String(so || ''))));
+          const f = path.join(DATA, 'claude-window-names.txt'); desktopLabels();
+          fs.writeFileSync(f, 'Names of buttons and badges in the Claude window right now. To teach DeskPal one, add it to\r\n' + path.join(DATA, 'desktop-labels.json') + '\r\n(under "working" for a project thread at work), then turn the desktop setting off and on.\r\n\r\n' + out.replace(/\r?\n/g, '\r\n'));
+          shell.openPath(f); return { file: f };
+        }
         case 'extension': { const d = extensionDir(); require('electron').clipboard.writeText(d); shell.openPath(d); return { dir: d }; }
         case 'maker': return { state: state(), added: await openMaker(hub) };
         case 'addPack': { const p = await addCharacter(hub, v === 'folder'); return { state: state(), added: p }; }
