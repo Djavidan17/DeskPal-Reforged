@@ -1,5 +1,9 @@
 name: Release
+# Merging a version bump to main publishes it, and DeskPal updates itself from the newest release.
 on:
+  push:
+    branches: [main]
+    paths: [package.json]
   workflow_dispatch:
     inputs:
       publish:
@@ -10,27 +14,42 @@ permissions:
   contents: read
 concurrency: release
 jobs:
-  build:
+  check:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
     outputs:
       version: ${{ steps.v.outputs.version }}
+      go: ${{ steps.v.outputs.go }}
+      publish: ${{ steps.v.outputs.publish }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: v
+        name: Check the version is new
+        env: { GH_TOKEN: '${{ github.token }}', EVENT: '${{ github.event_name }}', PUBLISH: '${{ inputs.publish }}' }
+        run: |
+          V=$(node -p "require('./package.json').version"); echo "version=$V" >> "$GITHUB_OUTPUT"
+          [ "$EVENT" = push ] && PUBLISH=true; echo "publish=$PUBLISH" >> "$GITHUB_OUTPUT"
+          if [ "$PUBLISH" = true ] && gh release view "v$V" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            if [ "$EVENT" = push ]; then echo "v$V is already released, so there is nothing to publish."; echo "go=false" >> "$GITHUB_OUTPUT"; exit 0; fi
+            echo "::error::v$V is already released. Raise the version in package.json first."; exit 1
+          fi
+          # Releases are public: they must never carry a character pack (ThatLev's art is personal-use only).
+          if [ -e src/pack ]; then echo "::error::src/pack is back in the repository. DeskPal ships with no character."; exit 1; fi
+          echo "go=true" >> "$GITHUB_OUTPUT"
+  build:
+    needs: check
+    if: needs.check.outputs.go == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
-      - id: v
-        name: Check the version is new
-        env: { GH_TOKEN: '${{ github.token }}', PUBLISH: '${{ inputs.publish }}' }
-        run: |
-          V=$(node -p "require('./package.json').version"); echo "version=$V" >> "$GITHUB_OUTPUT"
-          if [ "$PUBLISH" = true ] && gh release view "v$V" >/dev/null 2>&1; then echo "::error::v$V is already released. Raise the version in package.json first."; exit 1; fi
       - run: npm ci
       - run: node --test test/unit.test.js
       - run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends gcc-mingw-w64-x86-64 g++-mingw-w64-x86-64 nsis
       - run: build/native.sh
       - name: Package
-        env: { VERSION: '${{ steps.v.outputs.version }}' }
+        env: { VERSION: '${{ needs.check.outputs.version }}' }
         run: |
           E=$(node -p "require('electron/package.json').version"); Z=electron-v$E-win32-x64.zip
           curl -fsSLO "https://github.com/electron/electron/releases/download/v$E/$Z"
@@ -41,7 +60,7 @@ jobs:
           (cd dist && zip -qr ../out/DeskPal-Portable-Windows.zip DeskPal-Portable)
           wait $!; ls -l out
           x86_64-w64-mingw32-gcc -Os -s -municode -mwindows native/fake-claude.c -o test-tools/claude.exe
-          cp -r src/pack/opus55 dist/character && sed -i 's/"id": "opus55"/"id": "test-character"/' dist/character/pack.json && (cd dist && zip -qr ../test-tools/character.zip character)
+          node test/fixture-pack.js dist/character test-character "Test character" && (cd dist && zip -qr ../test-tools/character.zip character)
       - uses: actions/upload-artifact@v4
         with: { name: release-files, path: out/, compression-level: 0, retention-days: 7, if-no-files-found: error }
       - uses: actions/upload-artifact@v4
@@ -63,8 +82,8 @@ jobs:
         if: always()
         with: { name: windows-screenshots, path: shots/, retention-days: 7 }
   publish:
-    if: inputs.publish
-    needs: [build, windows-test]
+    if: needs.check.outputs.publish == 'true'
+    needs: [check, build, windows-test]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -72,5 +91,5 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with: { name: release-files, path: out }
-      - env: { GH_TOKEN: '${{ github.token }}', VERSION: '${{ needs.build.outputs.version }}' }
+      - env: { GH_TOKEN: '${{ github.token }}', VERSION: '${{ needs.check.outputs.version }}' }
         run: gh release create "v$VERSION" out/* --target "$GITHUB_SHA" --title "DeskPal $VERSION" --notes-file RELEASE_NOTES.md

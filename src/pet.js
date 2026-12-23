@@ -1,6 +1,6 @@
 (async () => {
   const c = document.getElementById('c'), g = c.getContext('2d'), bub = document.getElementById('b');
-  const { pack, img, cfg: cfg0, displays, tired } = await api.init(); let cfg = cfg0;
+  const { pack, img, cfg: cfg0, displays, tired } = await api.init(); let cfg = cfg0; if (!pack) return; // no character installed yet
   const pics = {}, bbox = {}, masks = {}, M = 128;
   await Promise.all(Object.entries(img).map(async ([k, b]) => { pics[k] = await createImageBitmap(new Blob([b], { type: 'image/png' })); }));
   { const t = new OffscreenCanvas(M, M).getContext('2d', { willReadFrequently: true });

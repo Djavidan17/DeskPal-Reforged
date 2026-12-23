@@ -1,13 +1,17 @@
 const test = require('node:test'), assert = require('node:assert'), fs = require('fs'), os = require('os'), path = require('path');
 const { Engine } = require('../src/engine'); const { Agents, toolLabel } = require('../src/agents'); const CS = require('../src/claude-settings');
-const pack = JSON.parse(fs.readFileSync(path.join(__dirname, '../src/pack/opus55/pack.json')));
+const Fx = require('./fixture-pack'), pack = Fx.packJson(); // plain stand-in pictures: the repository holds no character art
 const bbox = Object.fromEntries(Object.keys(pack.poses).map(k => [k, { l: .3, t: .02, r: .7, b: .965 }])); bbox.climb_1.l = .012;
 const seeded = s => () => (s = (s * 16807) % 2147483647) / 2147483647;
 const mk = (o = {}) => new Engine(pack, bbox, { rand: seeded(o.seed || 7), displays: [{ x: 0, y: 0, width: 1920, height: 1040 }], ...o });
 const run = (e, ms, f) => { for (let t = 0; t < ms; t += 16) { e.tick(16); f && f(); } };
 
-test('pack: every frame and next resolves to a real file', () => {
-  for (const [n, a] of Object.entries(pack.animations)) { for (const [p, ms] of a.frames) { assert(pack.poses[p], n + ':' + p); assert(ms > 0); assert(fs.existsSync(path.join(__dirname, '../src/pack/opus55', pack.poses[p].file))); } if (a.next) assert(pack.animations[a.next]); }
+test('pack format: every frame and next resolves to a pose', () => {
+  for (const [n, a] of Object.entries(pack.animations)) { for (const [p, ms] of a.frames) { assert(pack.poses[p], n + ':' + p); assert(ms > 0); } if (a.next) assert(pack.animations[a.next]); }
+});
+test('the app ships with no character art', () => {
+  assert(!fs.existsSync(path.join(__dirname, '../src/pack'))); const png = (d, out = []) => { for (const e of fs.readdirSync(d, { withFileTypes: true })) if (e.isDirectory() && !['node_modules', '.git'].includes(e.name)) png(path.join(d, e.name), out); else if (/\.png$/i.test(e.name)) out.push(path.relative(path.join(__dirname, '..'), path.join(d, e.name)).split(path.sep).join('/')); return out; };
+  assert.deepEqual(png(path.join(__dirname, '..')).sort(), ['build/icon.png', 'extension/icon.png', 'src/icon.png'] /* the plain DeskPal icon */);
 });
 test('wandering for 4 simulated hours never leaves the screen and uses every movement', () => {
   const seen = new Set();
@@ -73,12 +77,13 @@ test('settings: merge, idempotent, backup, clean removal, refuses broken files',
 });
 
 const Packs = require('../src/packs'), { zipSync } = require('fflate'); const { modelName } = require('../src/agents');
-const packFiles = (edit = () => {}, prefix = 'my/') => { const d = path.join(__dirname, '../src/pack/opus55'), j = JSON.parse(fs.readFileSync(d + '/pack.json')); j.id = 'opus56'; j.name = 'Opus 5.6'; const f = {}; for (const p of Object.values(j.poses)) f[prefix + p.file] = fs.readFileSync(path.join(d, p.file)); edit(j, f); f[prefix + 'pack.json'] = Buffer.from(JSON.stringify(j)); return f; };
+const packFiles = (edit = () => {}, prefix = 'my/') => { const j = Fx.packJson('opus56', 'Opus 5.6'), f = {}; for (const [k, p] of Object.entries(j.poses)) f[prefix + p.file] = Fx.png(k); edit(j, f); f[prefix + 'pack.json'] = Buffer.from(JSON.stringify(j)); return f; };
 const tmpd = () => fs.mkdtempSync(path.join(os.tmpdir(), 'pk-')), zipAt = (d, f) => { const p = path.join(d, 'c.zip'); fs.writeFileSync(p, zipSync(f, { level: 0 })); return p; };
 test('characters: add a zip, switch, update, remove', async () => {
   const d = tmpd(), P = d + '/packs'; assert.deepEqual(await Packs.add(P, zipAt(d, packFiles((j, f) => { f['my/evil.exe'] = Buffer.from('MZ'); f['__MACOSX/my/pack.json'] = Buffer.from('x'); }))), { id: 'opus56', name: 'Opus 5.6', updated: false });
-  assert.deepEqual(Packs.list(P).map(p => p.name), ['Opus 5.5', 'Opus 5.6']); assert(!fs.existsSync(P + '/opus56/evil.exe')); assert.equal(Object.keys(Packs.load(P, 'opus56').img).length, 41); assert.equal(Packs.load(P, 'gone').pack.id, 'opus55');
-  assert((await Packs.add(P, zipAt(d, packFiles(j => { j.name = 'New'; }, '')))).updated); Packs.remove(P, 'opus56'); assert.equal(Packs.list(P).length, 1); Packs.remove(P, 'opus55'); assert.equal(Packs.list(P).length, 1); assert.deepEqual(fs.readdirSync(P), []);
+  assert.deepEqual(Packs.list(P).map(p => p.name), ['Opus 5.6']); assert(!fs.existsSync(P + '/opus56/evil.exe')); assert.equal(Object.keys(Packs.load(P, 'opus56').img).length, 41); assert.equal(Packs.load(P, 'gone').pack.id, 'opus56');
+  assert((await Packs.add(P, zipAt(d, packFiles(j => { j.name = 'New'; }, '')))).updated); Packs.remove(P, 'opus56'); assert.equal(Packs.list(P).length, 0); assert.equal(Packs.load(P, 'opus56'), null); assert.deepEqual(fs.readdirSync(P), []);
+  assert.equal(Packs.load(d + '/nothing-here', ''), null);
 });
 test('characters: clear refusals, and the old one survives a failed update', async () => {
   const d = tmpd(), P = d + '/packs'; await Packs.add(P, zipAt(d, packFiles())); const no = async (edit, re) => { await assert.rejects(Packs.add(P, zipAt(d, packFiles(edit))), re); assert.equal(Packs.load(P, 'opus56').pack.name, 'Opus 5.6'); };
@@ -90,7 +95,7 @@ test('model names, including Opus 5.6', () => { for (const [a, b] of [['claude-o
 if (process.env.RAR) test('characters: the original .rar file', async () => { const d = tmpd(); assert.equal((await Packs.add(d, process.env.RAR)).name, 'Opus 5.5'); assert.equal(Object.keys(Packs.load(d, 'opus55').img).length, 41); });
 
 // ---- making a character from a folder of pictures ----
-const POSES = path.join(__dirname, '../src/pack/opus55/poses'), poseBuf = n => fs.readFileSync(path.join(POSES, n + '.png'));
+const poseBuf = n => Fx.png(n);
 const folder = (files, name = 'My Pal') => { const d = path.join(tmpd(), name); for (const [rel, b] of Object.entries(files)) { fs.mkdirSync(path.dirname(path.join(d, rel)), { recursive: true }); fs.writeFileSync(path.join(d, rel), b); } return d; };
 const pngOf = (w, h) => { const b = Buffer.from(poseBuf('idle_stand')); b.writeUInt32BE(w, 16); b.writeUInt32BE(h, 20); return b; };
 const wanderOk = p => { const { pack: pk } = p, bb = Object.fromEntries(Object.keys(pk.poses).map(k => [k, { l: .3, t: .02, r: .7, b: .965 }])); const e = new Engine(pk, bb, { rand: seeded(5), displays: [{ x: 0, y: 0, width: 1920, height: 1040 }] }); run(e, 20 * 60e3, () => assert(e.x > 0 && e.x < 1920 && e.y <= 1040)); for (const s of ['thinking', 'working', 'attention', 'idle']) { e.setAgent(s); run(e, 2000); } for (const r of ['celebrating', 'oops', 'error', 'grateful']) { e.pulse(r); run(e, 5000); } };
@@ -125,4 +130,36 @@ test('characters: a folder with a pack.json, and export to .zip and back', async
   const d = tmpd(), P = d + '/packs', f = packFiles(); await Packs.add(P, folder(f, 'unzipped'));
   assert.equal(Packs.load(P, 'opus56').pack.name, 'Opus 5.6'); const z = Packs.exportZip(P, 'opus56', d + '/out.zip');
   const P2 = d + '/p2'; assert.deepEqual(await Packs.add(P2, z), { id: 'opus56', name: 'Opus 5.6', updated: false }); assert.equal(Object.keys(Packs.load(P2, 'opus56').img).length, 41);
+});
+
+// ---- updates from GitHub releases (a stand-in GitHub on this computer) ----
+const { Updater, newer } = require('../src/updater'), http = require('http'), crypto = require('crypto');
+test('updates: version order', () => { for (const [a, b, w] of [['1.2.0', '1.1.0', true], ['v1.10.0', '1.9.9', true], ['1.1.0', '1.1.0', false], ['1.0.9', '1.1.0', false], ['2.0.0', '1.99.99', true], ['junk', '1.0.0', false]]) assert.equal(newer(a, b), w, a + ' ' + b); });
+test('updates: check, download, verify, and every way it can go wrong', async () => {
+  const exe = crypto.randomBytes(300000), zip = crypto.randomBytes(1000), sha = b => 'sha256:' + crypto.createHash('sha256').update(b).digest('hex'); let rel = 200, repo = 200, tag = 'v1.2.0', digest = sha(exe), hits = 0;
+  const srv = http.createServer((q, r) => {
+    const base = `http://127.0.0.1:${srv.address().port}`; if (q.headers['user-agent'] !== 'DeskPal') { r.writeHead(400); return r.end(); }
+    if (q.url === '/repos/me/app/releases/latest') { r.writeHead(rel, { 'content-type': 'application/json' }); return r.end(rel === 200 ? JSON.stringify({ tag_name: tag, body: 'New things', assets: [{ name: 'DeskPal-Setup.exe', size: exe.length, digest, browser_download_url: base + '/dl/setup' }, { name: 'DeskPal-Portable-Windows.zip', size: zip.length, browser_download_url: base + '/dl/zip' }] }) : '{}'); }
+    if (q.url === '/repos/me/app') { r.writeHead(repo); return r.end('{}'); }
+    if (q.url === '/dl/setup') { hits++; r.writeHead(302, { location: '/storage/setup' }); return r.end(); }
+    if (q.url === '/storage/setup') { r.writeHead(200, { 'content-length': exe.length }); return r.end(exe); }
+    if (q.url === '/dl/zip') { r.writeHead(200); return r.end(zip); }
+    r.writeHead(404); r.end();
+  });
+  await new Promise(r => srv.listen(0, '127.0.0.1', r)); const api = `http://127.0.0.1:${srv.address().port}`, dir = tmpd() + '/updates';
+  const up = (kind = 'installed', current = '1.1.0') => new Updater({ current, dir, kind, api, repo: 'me/app' });
+  try {
+    let u = up(), seen = []; u.on('change', s => seen.push(s.status)); const s = await u.check();
+    assert.equal(s.status, 'ready', s.error); assert.equal(s.version, '1.2.0'); assert.equal(s.notes, 'New things'); assert(fs.readFileSync(s.file).equals(exe)); assert.deepEqual([...new Set(seen)], ['checking', 'downloading', 'ready']);
+    assert.equal((await u.check()).status, 'ready'); assert.equal(hits, 1, 'no second download once ready');
+    u = up(); assert.equal((await u.check()).status, 'ready'); assert.equal(hits, 1, 'a finished download is reused after a restart');
+    assert.equal((await up('installed', '1.2.0').check()).status, 'latest'); assert(!fs.existsSync(dir), 'old downloads are cleaned up once up to date');
+    const p = await up('portable').check(); assert.equal(p.status, 'ready'); assert(fs.readFileSync(p.file).equals(zip)); assert(/Portable-Windows-1\.2\.0\.zip$/.test(p.file));
+    digest = sha(Buffer.from('something else')); const bad = await up().check(); assert.equal(bad.status, 'error'); assert.match(bad.error, /damaged/); assert.deepEqual(fs.readdirSync(dir), [], 'a damaged download is not kept');
+    digest = undefined; assert.equal((await up().check()).status, 'ready', 'releases without a digest are checked by size');
+    rel = 404; assert.match((await up().check()).note, /No releases yet/); repo = 404; assert.match((await up().check()).error, /cannot find/);
+    rel = 403; assert.match((await up().check()).error, /limiting/); rel = 200; tag = 'v1.3.0'; digest = sha(exe);
+    const off = new Updater({ current: '1.1.0', dir, kind: 'installed', api: 'http://127.0.0.1:1', repo: 'me/app' }); assert.match((await off.check()).error, /internet/);
+    const two = up(); const [x, y] = await Promise.all([two.check(), two.check()]); assert.equal(x, y); assert.equal(x.version, '1.3.0');
+  } finally { srv.close(); }
 });

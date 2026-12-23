@@ -1,215 +1,168 @@
 {
- "format": "thatpet-pack/1",
- "id": "opus55",
- "name": "Opus 5.5",
- "version": "2.0.0",
- "author": "ThatLev",
- "canvas": 512,
+ "_about": "The standard poses and animations of the thatpet-pack/1 format, used to check packs and to make one from pictures. No pictures.",
  "floor": 0.965,
- "scale_hint": 1.0,
  "poses": {
   "idle_stand": {
-   "file": "poses/idle_stand.png",
    "anchor": "feet",
    "mirror": false
   },
   "idle_blink": {
-   "file": "poses/idle_blink.png",
    "anchor": "feet",
    "mirror": false
   },
   "idle_signature": {
-   "file": "poses/idle_signature.png",
    "anchor": "feet",
    "mirror": false
   },
   "idle_look": {
-   "file": "poses/idle_look.png",
    "anchor": "feet",
    "mirror": false
   },
   "sleep_sit": {
-   "file": "poses/sleep_sit.png",
    "anchor": "feet",
    "mirror": false
   },
   "walk_l_1": {
-   "file": "poses/walk_l_1.png",
    "anchor": "feet",
    "mirror": false
   },
   "walk_l_2": {
-   "file": "poses/walk_l_2.png",
    "anchor": "feet",
    "mirror": false
   },
   "walk_l_3": {
-   "file": "poses/walk_l_3.png",
    "anchor": "feet",
    "mirror": false
   },
   "walk_r_1": {
-   "file": "poses/walk_r_1.png",
    "anchor": "feet",
    "mirror": false
   },
   "walk_r_2": {
-   "file": "poses/walk_r_2.png",
    "anchor": "feet",
    "mirror": false
   },
   "walk_r_3": {
-   "file": "poses/walk_r_3.png",
    "anchor": "feet",
    "mirror": false
   },
   "fall": {
-   "file": "poses/fall.png",
    "anchor": "center",
    "mirror": false
   },
   "drag_hang": {
-   "file": "poses/drag_hang.png",
    "anchor": "top",
    "mirror": false
   },
   "drag_swing_l": {
-   "file": "poses/drag_swing_l.png",
    "anchor": "top",
    "mirror": false
   },
   "drag_swing_r": {
-   "file": "poses/drag_swing_r.png",
    "anchor": "top",
    "mirror": false
   },
   "sit_floor": {
-   "file": "poses/sit_floor.png",
    "anchor": "feet",
    "mirror": false
   },
   "climb_1": {
-   "file": "poses/climb_1.png",
    "anchor": "wall",
    "mirror": true
   },
   "climb_2": {
-   "file": "poses/climb_2.png",
    "anchor": "wall",
    "mirror": true
   },
   "ceiling_1": {
-   "file": "poses/ceiling_1.png",
    "anchor": "top",
    "mirror": false
   },
   "ceiling_2": {
-   "file": "poses/ceiling_2.png",
    "anchor": "top",
    "mirror": false
   },
   "jump_crouch": {
-   "file": "poses/jump_crouch.png",
    "anchor": "feet",
    "mirror": false
   },
   "jump_air": {
-   "file": "poses/jump_air.png",
    "anchor": "center",
    "mirror": false
   },
   "land_hard": {
-   "file": "poses/land_hard.png",
    "anchor": "feet",
    "mirror": false
   },
   "land_flop": {
-   "file": "poses/land_flop.png",
    "anchor": "feet",
    "mirror": false
   },
   "thinking_1": {
-   "file": "poses/thinking_1.png",
    "anchor": "feet",
    "mirror": false
   },
   "thinking_2": {
-   "file": "poses/thinking_2.png",
    "anchor": "feet",
    "mirror": false
   },
   "working_1": {
-   "file": "poses/working_1.png",
    "anchor": "feet",
    "mirror": false
   },
   "working_2": {
-   "file": "poses/working_2.png",
    "anchor": "feet",
    "mirror": false
   },
   "attention_1": {
-   "file": "poses/attention_1.png",
    "anchor": "feet",
    "mirror": false
   },
   "attention_2": {
-   "file": "poses/attention_2.png",
    "anchor": "feet",
    "mirror": false
   },
   "celebrate_1": {
-   "file": "poses/celebrate_1.png",
    "anchor": "feet",
    "mirror": false
   },
   "celebrate_2": {
-   "file": "poses/celebrate_2.png",
    "anchor": "feet",
    "mirror": false
   },
   "error_1": {
-   "file": "poses/error_1.png",
    "anchor": "feet",
    "mirror": false
   },
   "error_2": {
-   "file": "poses/error_2.png",
    "anchor": "feet",
    "mirror": false
   },
   "error_3": {
-   "file": "poses/error_3.png",
    "anchor": "feet",
    "mirror": false
   },
   "grateful": {
-   "file": "poses/grateful.png",
    "anchor": "feet",
    "mirror": false
   },
   "rare_spin_1": {
-   "file": "poses/rare_spin_1.png",
    "anchor": "feet",
    "mirror": false
   },
   "rare_spin_2": {
-   "file": "poses/rare_spin_2.png",
    "anchor": "feet",
    "mirror": false
   },
   "rare_wink": {
-   "file": "poses/rare_wink.png",
    "anchor": "feet",
    "mirror": false
   },
   "rare_finale": {
-   "file": "poses/rare_finale.png",
    "anchor": "feet",
    "mirror": false
   },
   "tired_stand": {
-   "file": "poses/tired_stand.png",
    "anchor": "feet",
    "mirror": false
   }
