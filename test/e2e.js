@@ -1,0 +1,79 @@
+// Real app on a virtual screen: real hook binary, real mouse, real Chromium extension against a stand-in claude.ai.
+const { _electron, chromium } = require('playwright'); const { execFileSync, spawnSync } = require('child_process'); const fs = require('fs'), os = require('os'), path = require('path'), assert = require('assert');
+const root = path.join(__dirname, '..'), out = process.argv[2] || os.tmpdir(), only = process.argv[3], tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dp-'));
+const port = +process.env.DESKPAL_PORT || 47655; const env = { ...process.env, DESKPAL_TEST: '1', DESKPAL_DATA: tmp + '/data', DESKPAL_SOCK: tmp + '/s.sock', CLAUDE_CONFIG_DIR: tmp + '/claude', DESKPAL_PORT: String(port) };
+const zz = ms => new Promise(r => setTimeout(r, ms)); let pass = 0; const ok = (c, m) => { assert(c, m); pass++; console.log('  ok', m); };
+const x = (...a) => execFileSync('xdotool', a.map(String), { env });
+(async () => {
+  const app = await _electron.launch({ executablePath: root + '/node_modules/electron/dist/electron', args: ['--no-sandbox', root], env });
+  app.process().stderr.on('data', d => { if (/Error|pipe/.test(d) && !/dbus|gpu|vaapi|GLib/i.test(d)) console.log('stderr', String(d).slice(0, 300)); });
+  let pet, hub; for (let i = 0; i < 60 && !(pet && hub); i++) { for (const w of app.windows()) { if (w.url().includes('pet.html')) pet = w; if (w.url().includes('hub.html')) hub = w; } await zz(100); }
+  for (const w of [pet, hub]) w.on('pageerror', e => { console.log('PAGEERROR', e.message); process.exitCode = 1; });
+  await pet.waitForFunction(() => window.engine);
+  const anim = () => pet.evaluate(() => engine.anim), until = async (f, m, t = 6000) => { const end = Date.now() + t; let v; while (Date.now() < end) { v = await f().catch(() => 0); if (v) return ok(true, m); await zz(40); } ok(false, m + ' (got ' + await anim() + ')'); };
+  const is = (a, t) => until(async () => (await anim()) === a, 'plays ' + a, t); const shot = n => spawnSync('import', ['-window', 'root', `${out}/${n}.png`], { env });
+  const bubble = () => pet.evaluate(() => document.querySelector('#b.on')?.textContent || '');
+  await pet.evaluate(() => { engine.setWander(false); engine.rand = () => .5; });
+  // connect from the UI, keep the user's own settings
+  fs.mkdirSync(tmp + '/claude'); fs.writeFileSync(tmp + '/claude/settings.json', '{"model":"opus"}');
+  await hub.click('#codeB'); await hub.waitForFunction(() => /^Connected/.test(document.getElementById('codeS').textContent));
+  const cs = JSON.parse(fs.readFileSync(tmp + '/claude/settings.json')); ok(cs.model === 'opus' && cs.hooks.Stop[0].hooks[0].args[0] === 'Stop', 'connect button writes the hooks'); await zz(300); await hub.screenshot({ path: out + '/hub-connect.png' });
+  const hook = (e, o = {}) => { const h = cs.hooks[e][0].hooks[0]; const r = spawnSync(h.command, h.args, { env, input: JSON.stringify({ session_id: 's1', cwd: '/home/me/my-site', hook_event_name: e, ...o }) }); assert.equal(r.status, 0); assert.equal(String(r.stdout), ''); };
+  if (!only || only === 'code') {
+    console.log('Claude Code'); hook('SessionStart', { source: 'startup' }); hook('UserPromptSubmit'); await is('thinking'); await zz(300); shot('thinking');
+    hook('PreToolUse', { tool_name: 'Edit', tool_use_id: 'a', tool_input: { file_path: '/x/app.js' } }); await is('working'); await zz(250); ok(await bubble() === 'Editing app.js', 'bubble says Editing app.js'); shot('working');
+    hook('PermissionRequest', { tool_name: 'Edit' }); await is('attention'); await zz(250); ok((await bubble()).startsWith('Needs your OK'), 'bubble asks for approval'); shot('attention');
+    hook('PostToolUse', { tool_name: 'Edit', tool_use_id: 'a', tool_response: 'x'.repeat(3e6) }); await is('grateful'); await is('working');
+    hook('PostToolUseFailure', { tool_name: 'Bash' }); await is('oops'); await zz(300); shot('oops'); hook('SubagentStart'); await is('helper'); hook('PreCompact'); await is('compacting'); hook('Stop'); await is('celebrating'); await zz(350); shot('done'); await is('idle');
+    hook('UserPromptSubmit'); hook('StopFailure', { error: 'rate_limit' }); await is('error'); await is('idle');
+    await app.evaluate(() => T.onUsage({ five_hour: { used_percentage: 92 } })); await is('tired'); await app.evaluate(() => T.onUsage({ five_hour: { used_percentage: 12 } })); await is('idle');
+  }
+  if (!only || only === 'mouse') {
+    console.log('Mouse'); await hub.click('#done').catch(() => {}); await zz(500);
+    const at = () => pet.evaluate(() => ({ x: engine.x, y: engine.y, S: engine.S, mode: engine.mode })); let p = await at(); const cy = p.y - p.S * .45;
+    x('mousemove', p.x - p.S * .52, cy); await zz(250); ok(await pet.evaluate(() => document.getElementById('c').style.cursor !== 'grab'), 'beside her: clicks pass through');
+    x('mousemove', p.x, cy); await until(() => pet.evaluate(() => document.getElementById('c').style.cursor === 'grab'), 'on her: she takes the mouse');
+    x('mousedown', 1); for (let i = 1; i < 14; i++) { x('mousemove', p.x - i * 34, cy - i * 28); await zz(16); } ok(/^drag/.test(await anim()), 'dragging: ' + await anim()); await zz(500); shot('drag'); ok(await anim() === 'drag', 'held still she hangs'); x('mouseup', 1);
+    await is('fall', 1500); await until(async () => /^land/.test(await anim()), 'lands: ' + await anim()); await until(async () => (await at()).mode === 'ground' && await anim() === 'idle', 'stands again'); p = await at();
+    hook('UserPromptSubmit'); hook('PermissionRequest', { tool_name: 'Bash' }); await is('attention'); await app.evaluate(() => { for (const s of T.agents.sessions.values()) s.hwnd = 77; });
+    x('mousemove', p.x, p.y - p.S * .4); await zz(200); x('click', 1); await zz(250); const j = await app.evaluate(() => T.jumped()); ok(j && j.hwnd === 77 && j.hit, 'click jumps to the waiting session'); hook('Stop');
+    await is('idle'); await pet.evaluate(() => { engine.side = 'right'; engine.startClimb('right', engine.display()); engine.y -= 250; }); await zz(400); shot('climb'); await pet.evaluate(() => { engine.y = engine.climbTo = engine.ceilY(engine.display()); }); await is('ceiling'); await zz(400); shot('ceiling'); hook('UserPromptSubmit'); await is('thinking'); ok((await at()).mode === 'ground', 'drops down for work');
+    hook('Stop'); await is('idle'); hook('SessionEnd', { reason: 'other' }); await until(() => app.evaluate(() => !T.pet().isVisible()), 'fades out after the last session'); hook('SessionStart', { source: 'startup' }); await until(() => app.evaluate(() => T.pet().isVisible()), 'comes back for the next one');
+  }
+  if (!only || only === 'chat') {
+    console.log('Claude chat (real extension, stand-in claude.ai)');
+    const ctx = await chromium.launchPersistentContext(tmp + '/chrome', { headless: false, env, args: [`--disable-extensions-except=${root}/extension`, `--load-extension=${root}/extension`, '--no-sandbox', '--window-size=600,400', '--window-position=0,0'] });
+    const page = ctx.pages()[0]; await page.route('https://claude.ai/**', async r => r.request().method() === 'POST' ? r.fallback() : r.fulfill({ contentType: 'text/html', body: `<body><div id=u></div><script>
+      const enc=new TextEncoder(),orig=null;window.go=(parts,o={})=>{window.__parts=parts;window.__o=o;return fetch('/api/organizations/o/chat_conversations/c/completion',{method:'POST',body:'{}',signal:o.signal}).then(async r=>{const t=await r.text();window.got=t.length;return r.status}).catch(e=>e.name)}</script>` }));
+    // A streaming body the page controls, installed before the extension wraps fetch.
+    await page.addInitScript(() => { const enc = new TextEncoder(); window.fetch = async (u, i) => { const o = window.__o; if (o.status) return new Response('no', { status: o.status }); return new Response(new ReadableStream({ async start(c) { i.signal?.addEventListener('abort', () => c.error(new DOMException('x', 'AbortError'))); for (const [ms, d] of window.__parts) { await new Promise(r => setTimeout(r, ms)); try { c.enqueue(enc.encode('event: x\ndata: ' + JSON.stringify(d) + '\n\n')); } catch { return; } } try { c.close(); } catch {} } })); }; });
+    await page.goto('https://claude.ai/new'); const blk = (type, x) => ({ type: 'content_block_start', content_block: { type, ...x } }), del = { type: 'content_block_delta', delta: { text: 'SECRET' } };
+    await until(() => app.evaluate(() => T.waiters() > 0), 'extension connects'); const wrapped = await page.evaluate(() => !/ReadableStream/.test(window.fetch.toString())); console.log('  stream layer active in page:', wrapped);
+    const seen = []; await app.exposeFunction?.('noop', () => {}); await app.evaluate(() => { globalThis.S = []; T.agents.on('state', s => S.push(s.state + ':' + s.label)); T.agents.on('pulse', p => S.push('*' + p)); });
+    page.evaluate(p => go(p), [[300, blk('thinking')], [900, blk('tool_use', { name: 'web_search' })], [900, blk('tool_result', { is_error: true })], [900, blk('text')], [100, del], [900, { type: 'message_stop' }]]);
+    await is('thinking'); if (wrapped) { await is('working'); await until(async () => await bubble() === 'Searching the web', 'bubble: Searching the web'); await is('oops'); } await is('celebrating', 8000);
+    const log = await app.evaluate(() => S); console.log('  ', log.join(' ')); if (wrapped) ok(log.includes('working:Writing a reply'), 'writing a reply'); ok(!JSON.stringify(log).includes('SECRET'), 'no chat text reaches the app');
+    if (wrapped) { page.evaluate(() => go([], { status: 429 })); await is('error'); await is('idle'); await page.evaluate(() => { window.ac = new AbortController(); go([[5000, {}]], { signal: ac.signal }); }); await is('thinking'); await page.evaluate(() => ac.abort()); await is('idle'); ok(!(await app.evaluate(() => S.slice(-1)[0])).includes('*'), 'pressing Stop is not celebrated'); }
+    console.log('  on-screen buttons only (stream format changed)');
+    await page.evaluate(() => { u.innerHTML = '<button aria-label="Stop response">x</button>'; }); await is('thinking'); await is('working', 7000);
+    await page.evaluate(() => { u.innerHTML = '<button>Allow once</button><button>Deny</button>'; }); await is('attention');
+    const p2 = await ctx.newPage(); await p2.goto('about:blank'); await app.evaluate(() => T.jump()); await until(() => page.evaluate(() => document.visibilityState === 'visible'), 'click on the pet brings the chat tab forward');
+    await page.evaluate(() => { u.innerHTML = '<button aria-label="Stop response">x</button>'; }); await is('grateful'); await page.evaluate(() => { u.innerHTML = ''; }); await is('celebrating');
+    const evil = await page.request.post(`http://127.0.0.1:${port}/chat`, { data: {}, headers: { origin: 'https://evil.example' } }); ok(evil.status() === 403, 'other websites are refused');
+    await page.close(); await until(() => app.evaluate(() => ![...T.agents.sessions.keys()].some(k => k.startsWith('chat:'))), 'closing the tab ends the session'); await ctx.close();
+  }
+  if (!only || only === 'settings') {
+    console.log('Settings'); await app.evaluate(() => T.openHub('settings')); await zz(200); hub = app.windows().find(w => w.url().includes('hub.html')); await hub.click('[data-p=settings]'); await hub.fill('#size', '1.4'); await until(() => pet.evaluate(() => engine.size === 1.4), 'size changes live'); await hub.uncheck('[data-k=bubbles]'); await zz(200); ok(JSON.parse(fs.readFileSync(tmp + '/data/settings.json')).bubbles === false, 'settings are saved');
+    const pk = tmp + '/opus56'; fs.cpSync(root + '/src/pack/opus55', pk, { recursive: true }); const pj = JSON.parse(fs.readFileSync(pk + '/pack.json')); pj.id = 'opus56'; pj.name = 'Opus 5.6'; fs.writeFileSync(pk + '/pack.json', JSON.stringify(pj)); execFileSync('zip', ['-qr0', tmp + '/c.zip', 'opus56'], { cwd: tmp }); fs.writeFileSync(tmp + '/bad.zip', 'nope');
+    const pick = f => app.evaluate(({ dialog }, f) => { dialog.showOpenDialog = async () => ({ canceled: !f, filePaths: f ? [f] : [] }); }, f), msg = () => hub.textContent('#packS'), petId = () => pet.evaluate(() => api.init().then(r => r.pack.id));
+    await pick(tmp + '/bad.zip'); await hub.click('#addB'); await until(async () => /not a .zip/.test(await msg()), 'a wrong file is explained'); await pick(null); await hub.click('#addB');
+    await pick(tmp + '/c.zip'); await hub.click('#addB'); await until(async () => (await msg()) === 'Opus 5.6 was added.', 'Add character: zip'); await until(async () => (await petId()) === 'opus56' && await pet.evaluate(() => !!window.engine), 'she switches to it'); await hub.screenshot({ path: out + '/hub-character.png' });
+    await hub.click('#rmB'); await until(async () => (await petId()) === 'opus55', 'removing it brings back the built-in one'); ok(!(await hub.isVisible('#rmB')), 'the built-in one cannot be removed');
+    if (process.env.RAR) { await pick(process.env.RAR); await hub.click('#addB'); await until(async () => /^Opus 5.5 was added/.test(await msg()), 'Add character: the original .rar'); }
+    hook('SessionStart', { source: 'startup', model: 'claude-opus-5-6' }); await hub.evaluate(() => act('refresh')); ok(/Opus 5\.6/.test(await hub.textContent('#codeS')), 'shows the Claude model in use'); hook('SessionEnd', { reason: 'other' });
+    await hub.click('#useB'); await zz(200); ok(JSON.parse(fs.readFileSync(tmp + '/claude/settings.json')).statusLine.command.endsWith('deskpal-hook statusline'), 'usage line connects'); await hub.screenshot({ path: out + '/hub-settings.png' });
+    await hub.click('[data-p=connect]'); await hub.click('#codeB'); await zz(300); assert.deepEqual(JSON.parse(fs.readFileSync(tmp + '/claude/settings.json')), { model: 'opus' }); ok(true, 'disconnect restores the original settings');
+    const cpu = async () => (await app.evaluate(({ app }) => app.getAppMetrics().reduce((a, m) => a + m.cpu.percentCPUUsage, 0))); await cpu(); await zz(4000); console.log('  idle cpu % (software rendering here):', (await cpu()).toFixed(1));
+  }
+  console.log(pass + ' checks passed'); await app.evaluate(({ app }) => app.quit()).catch(() => {}); process.exit();
+})().catch(e => { console.error('FAIL', e.message.slice(0, 800)); process.exit(1); });
