@@ -29,7 +29,26 @@
     } else if (kind === 'alive' || (['thinking', 'writing', 'tool', 'toolfail'].includes(kind) && !asking)) send(kind, typeof tool === 'string' ? tool : undefined);
   });
   addEventListener('click', e => { const b = e.target.closest && e.target.closest('button[aria-label]'); if (b && busy && STOP.test(b.getAttribute('aria-label').trim())) end = 'stopped'; }, true);
-  addEventListener('pagehide', () => send('closed'));
-  let n = 0; const timer = setInterval(() => { look(false); if (++n % 20 === 0) send(busy ? 'alive' : 'hello'); }, 500);
+  addEventListener('pagehide', () => { send('closed'); if (cloud) send('cloud-closed'); });
+  // Project threads run in the cloud, so no reply streams through this page: a visible "Working"
+  // badge (a whole element with just that word, or that aria-label) is the sign one is at work.
+  const WORK = /^(working|claude is working|thread is working)(…|\.\.\.)?$/i;
+  const workX = "//*[not(*)][string-length(normalize-space(.)) < 24][starts-with(translate(normalize-space(.), 'WORKINGCLADE', 'workingclade'), 'working') or starts-with(translate(normalize-space(.), 'WORKINGCLADE', 'workingclade'), 'claude is working') or starts-with(translate(normalize-space(.), 'WORKINGCLADEHT', 'workingcladeht'), 'thread is working')]";
+  function workShown() {
+    for (const e of document.querySelectorAll('[aria-label]')) if (WORK.test(e.getAttribute('aria-label').trim()) && seen(e)) return true;
+    const r = document.evaluate(workX, document.body || document.documentElement, null, XPathResult.ORDERED_NODE_SNAPSHOT_TYPE, null);
+    for (let i = 0; i < r.snapshotLength; i++) { const e = r.snapshotItem(i); if (WORK.test(e.textContent.trim()) && !e.closest('[contenteditable],textarea,pre,code,p') && seen(e)) return true; }
+    return false;
+  }
+  let cloud = false, cloudOff = 0;
+  function lookCloud() {
+    const on = workShown(), now = Date.now();
+    if (on) { cloudOff = 0; if (!cloud) { cloud = true; send('cloud'); } }
+    else if (cloud) { cloudOff = cloudOff || now; if (now - cloudOff > 3000) { cloud = false; send('cloud-done'); } } // ride out re-renders
+  }
+  let n = 0; const timer = setInterval(() => {
+    look(false); if (++n % 4 === 0) lookCloud();
+    if (n % 20 === 0) { send(busy ? 'alive' : 'hello'); if (cloud) send('cloud-alive'); }
+  }, 500);
   send('hello');
 })();

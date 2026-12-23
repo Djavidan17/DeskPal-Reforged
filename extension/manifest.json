@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "DeskPal for Claude chat",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Tells your DeskPal desktop pet when Claude is thinking, writing, needs you, or is done. Sends no chat text.",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAyZI08YZJFkcaUHMIoikhdMMz4Bcc4w5zlPPUw4DqeJIYdSZfG46S5enbmj+mykah8mGXl94xDw8Oz4wzLgjYmyS1l7191yREg2utfHV9CyZhJBI9awgsK8YUcgKQ1FFQujmtn9P+3lUVFibFfA7rk1GjSTbhNVU1VqFo8bZXVN4IbRYewjdoqNBOXXJjZG1cctR3uLKSkR4A9rMeuqYuw3h9OrKmpfMKZpDO/HPmslNsU5MxNpLAV5GlY807/eVkdt86SdKZ2KEWg4ss/mooV5Sh9RuRqvc7FjYv/QHcOfYWfFuiSFHU2j+MmDSkmvHZXr5v4jop+9vYvB03OzjebQIDAQAB",
   "minimum_chrome_version": "116",

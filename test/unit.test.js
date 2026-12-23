@@ -65,6 +65,11 @@ test('desktop app: turn, and silence while Claude Code reports itself', () => {
   const { a, log, h, wait } = rig(); const d = state => a.desktop({ present: true, state }); d('idle'); d('busy'); wait(5000); assert.equal(a.top().label, 'Replying'); d('attention'); d('busy'); d('idle'); assert.equal(log.filter(x => x === '*celebrating').length, 1);
   h('UserPromptSubmit'); d('busy'); h('Stop'); d('busy'); d('idle'); assert.equal(log.filter(x => x === '*celebrating').length, 2);
 });
+test('project threads in the cloud: desktop badge and browser badge', () => {
+  const { a, log } = rig(); const d = (state, cloud) => a.desktop({ present: true, state, cloud });
+  d('idle'); d('busy', true); assert.deepEqual([a.top().state, a.top().label], ['working', 'Working in the cloud']); d('busy', false); assert.equal(a.top().state, 'thinking'); d('busy', true); d('idle'); assert.equal(log.filter(x => x === '*celebrating').length, 1);
+  const c = kind => a.chat({ session: 'cloud-3', kind }); c('cloud'); assert.equal(a.top().label, 'Working in the cloud'); c('alive'); c('done'); assert.equal(a.top().state, 'idle'); assert.equal(log.filter(x => x === '*celebrating').length, 2); c('closed'); assert(!a.sessions.has('chat:cloud-3'));
+});
 test('attention in one session outranks work in another', () => { const { a } = rig(); a.hook({ hook_event_name: 'PermissionRequest', session_id: 'a', tool_name: 'Bash' }); a.hook({ hook_event_name: 'PreToolUse', session_id: 'b', tool_name: 'Edit', tool_input: { file_path: 'C:\\x\\app.js' } }); assert.equal(a.top().state, 'attention'); assert.equal(toolLabel('Edit', { file_path: 'C:\\x\\app.js' }), 'Editing app.js'); });
 
 test('settings: merge, idempotent, backup, clean removal, refuses broken files', () => {

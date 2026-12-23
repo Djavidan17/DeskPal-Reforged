@@ -38,6 +38,7 @@ document.addEventListener('click', async e => {
   else if (b.id === 'expB') { const r = await act('exportPack'); if (r && r.error) { $('err').textContent = ''; st($('packS'), r.error, 'bad'); } else if (r && r.exported) st($('packS'), `${r.exported.name} was saved as ${r.exported.file}.`, 'ok'); }
   else if (b.id === 'updB') act(S.update.status === 'ready' ? 'updateInstall' : 'updateCheck');
   else if (b.id === 'done') act('done');
+  else if (b.id === 'namesB') await act('desktopNames');
   else if (b.id === 'extB') { const r = await act('extension'); if (r && r.dir) { $('extD').textContent = r.dir; $('extH').hidden = false; } }
 });
 document.addEventListener('change', e => { const t = e.target; if (t.dataset.k) act('set', { key: t.dataset.k, value: t.checked }); else if (t.id === 'login') act('login', t.checked); else if (t.id === 'pack') act('set', { key: 'pack', value: t.value }); });

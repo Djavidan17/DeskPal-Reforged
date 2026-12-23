@@ -1,6 +1,8 @@
 // deskpal-watch: looks at the Claude desktop app's window through Windows UI Automation (the
-// interface screen readers use) and reports only whether a Stop or an approval button is showing.
-//   deskpal-watch watch "Stop response;..." "Allow once;..."   prints one JSON line per change
+// interface screen readers use) and reports only whether a Stop or an approval button, or a
+// "working" badge (a project thread at work in the cloud), is showing.
+//   deskpal-watch watch "Stop response;..." "Allow once;..." ["Working;..."]   prints one JSON line per change
+//   deskpal-watch names                                        lists the button and badge names it can see
 //   deskpal-watch focus <hwnd>                                 brings a window to the front
 #include <windows.h>
 #include <uiautomation.h>
@@ -28,7 +30,8 @@ static bool isClaude(HWND h) {
 }
 static BOOL CALLBACK each(HWND h, LPARAM l) { if (isClaude(h)) ((std::vector<HWND> *)l)->push_back(h); return TRUE; }
 
-static IUIAutomationCondition *anyButton(IUIAutomation *ui, const wchar_t *list) {
+// Any element of the given control type (0: any type) whose name is one of list (";"-separated).
+static IUIAutomationCondition *named(IUIAutomation *ui, const wchar_t *list, long ctype) {
   IUIAutomationCondition *names = nullptr, *type = nullptr, *both = nullptr; std::wstring s = list; size_t i = 0;
   while (i <= s.size()) {
     size_t j = s.find(L';', i); if (j == std::wstring::npos) j = s.size();
@@ -39,13 +42,44 @@ static IUIAutomationCondition *anyButton(IUIAutomation *ui, const wchar_t *list)
     }
     i = j + 1;
   }
-  VARIANT t; t.vt = VT_I4; t.lVal = UIA_ButtonControlTypeId; ui->CreatePropertyCondition(UIA_ControlTypePropertyId, t, &type);
+  if (!ctype || !names) return names;
+  VARIANT t; t.vt = VT_I4; t.lVal = ctype; ui->CreatePropertyCondition(UIA_ControlTypePropertyId, t, &type);
   if (names && type) ui->CreateAndCondition(type, names, &both);
+  if (type) type->Release();
+  names->Release();
   return both;
 }
 static bool has(IUIAutomationElement *root, IUIAutomationCondition *c) {
   IUIAutomationElement *e = nullptr; if (!c || FAILED(root->FindFirst(TreeScope_Descendants, c, &e)) || !e) return false;
   e->Release(); return true;
+}
+// For setting up desktop-labels.json: the names of buttons and small status elements (badges,
+// spinners) in the Claude windows. Text blocks are left out, so no chat text is printed.
+static int listNames(IUIAutomation *ui) {
+  SetConsoleOutputCP(CP_UTF8); std::vector<HWND> w; EnumWindows(each, (LPARAM)&w);
+  if (w.empty()) { printf("No Claude window found. Open the Claude app and try again.\n"); return 1; }
+  IUIAutomationCondition *all = nullptr; ui->CreateTrueCondition(&all);
+  for (HWND h : w) {
+    IUIAutomationElement *root = nullptr; IUIAutomationElementArray *a = nullptr; int n = 0;
+    if (FAILED(ui->ElementFromHandle(h, &root)) || !root) continue;
+    if (SUCCEEDED(root->FindAll(TreeScope_Descendants, all, &a)) && a) {
+      a->get_Length(&n);
+      for (int i = 0; i < n; i++) {
+        IUIAutomationElement *e = nullptr; if (FAILED(a->GetElement(i, &e)) || !e) continue;
+        CONTROLTYPEID t = 0; BSTR nm = nullptr, st = nullptr; e->get_CurrentControlType(&t); e->get_CurrentName(&nm); e->get_CurrentItemStatus(&st);
+        const char *kind = t == UIA_ButtonControlTypeId ? "button" : t == UIA_ProgressBarControlTypeId ? "progress" : t == UIA_ImageControlTypeId ? "image" : t == UIA_StatusBarControlTypeId ? "status" : (st && *st) ? "item" : nullptr;
+        size_t len = nm ? wcslen(nm) : 0;
+        if (kind && (len || (st && *st)) && len <= 40) {
+          char u[256] = "", v[256] = ""; if (nm) WideCharToMultiByte(CP_UTF8, 0, nm, -1, u, sizeof u, 0, 0); if (st) WideCharToMultiByte(CP_UTF8, 0, st, -1, v, sizeof v, 0, 0);
+          printf("%-8s %s%s%s\n", kind, u, *v ? "  [status: " : "", *v ? (strcat(v, "]"), v) : "");
+        }
+        SysFreeString(nm); SysFreeString(st); e->Release();
+      }
+      a->Release();
+    }
+    root->Release();
+  }
+  all->Release(); return 0;
 }
 static DWORD WINAPI parentGone(LPVOID) { char b[64]; DWORD n; while (ReadFile(GetStdHandle(STD_INPUT_HANDLE), b, sizeof b, &n, 0) && n) {} ExitProcess(0); }
 
@@ -62,23 +96,27 @@ int wmain(int argc, wchar_t **argv) {
     if (any) AllowSetForegroundWindow(ASFW_ANY); else SetForegroundWindow(h); // "any": let the browser raise its own window
     return 0;
   }
-  if (argc < 4 || wcscmp(argv[1], L"watch")) { fprintf(stderr, "usage: watch <stop names> <ask names> | focus <hwnd>\n"); return 2; }
-  CreateThread(0, 0, parentGone, 0, 0, 0);
+  bool names = argc >= 2 && !wcscmp(argv[1], L"names");
+  if (!names && (argc < 4 || wcscmp(argv[1], L"watch"))) { fprintf(stderr, "usage: watch <stop names> <ask names> [<working names>] | names | focus <hwnd>\n"); return 2; }
   CoInitializeEx(nullptr, COINIT_MULTITHREADED); IUIAutomation *ui = nullptr;
   if (FAILED(CoCreateInstance(__uuidof(CUIAutomation), nullptr, CLSCTX_INPROC_SERVER, __uuidof(IUIAutomation), (void **)&ui))) { printf("{\"error\":\"uia\"}\n"); return 3; }
-  IUIAutomationCondition *stop = anyButton(ui, argv[2]), *ask = anyButton(ui, argv[3]);
+  if (names) return listNames(ui);
+  CreateThread(0, 0, parentGone, 0, 0, 0);
+  IUIAutomationCondition *stop = named(ui, argv[2], UIA_ButtonControlTypeId), *ask = named(ui, argv[3], UIA_ButtonControlTypeId);
+  IUIAutomationCondition *work = argc >= 5 && *argv[4] ? named(ui, argv[4], 0) : nullptr;
   if (!stop || !ask) { printf("{\"error\":\"uia\"}\n"); return 3; }
   std::string last; DWORD beat = 0; bool meUp = elevated(GetCurrentProcessId());
   for (;;) {
     DWORD t0 = GetTickCount(); std::vector<HWND> w; EnumWindows(each, (LPARAM)&w);
-    const char *st = "idle"; HWND at = w.empty() ? 0 : w[0]; bool blocked = false;
+    const char *st = "idle"; HWND at = w.empty() ? 0 : w[0]; bool blocked = false, cloud = false;
     for (HWND h : w) {
       DWORD pid; GetWindowThreadProcessId(h, &pid); if (!meUp && elevated(pid)) { blocked = true; continue; }
       IUIAutomationElement *root = nullptr; if (FAILED(ui->ElementFromHandle(h, &root)) || !root) continue;
-      if (has(root, ask)) { st = "attention"; at = h; } else if (has(root, stop)) { st = "busy"; at = h; }
+      if (has(root, ask)) { st = "attention"; at = h; cloud = false; } else if (has(root, stop)) { st = "busy"; at = h; cloud = false; }
+      else if (strcmp(st, "busy") && has(root, work)) { st = "busy"; at = h; cloud = true; }
       root->Release(); if (!strcmp(st, "attention")) break;
     }
-    char b[200]; snprintf(b, sizeof b, "{\"present\":%s,\"state\":\"%s\",\"blocked\":%s,\"hwnd\":%llu}", w.empty() ? "false" : "true", st, blocked ? "true" : "false", (unsigned long long)(ULONG_PTR)at);
+    char b[220]; snprintf(b, sizeof b, "{\"present\":%s,\"state\":\"%s\",\"cloud\":%s,\"blocked\":%s,\"hwnd\":%llu}", w.empty() ? "false" : "true", st, cloud ? "true" : "false", blocked ? "true" : "false", (unsigned long long)(ULONG_PTR)at);
     if (last != b || GetTickCount() - beat > 10000) { printf("%s\n", b); fflush(stdout); last = b; beat = GetTickCount(); }
     DWORD took = GetTickCount() - t0; Sleep(w.empty() ? 3000 : std::max<DWORD>(900, std::min<DWORD>(5000, took * 12))); // stay under ~8% of one core
   }

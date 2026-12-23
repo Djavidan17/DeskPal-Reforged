@@ -5,6 +5,7 @@ const path = require('path');
 const EDIT = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit']);
 const ASK = new Set(['AskUserQuestion', 'ExitPlanMode']);
 const RANK = { idle: 0, thinking: 1, working: 2, attention: 3 };
+const CLOUD = 'Working in the cloud';
 const base = p => typeof p === 'string' ? path.win32.basename(p).slice(0, 26) : '';
 
 function toolLabel(name = '', input = {}) {
@@ -108,7 +109,8 @@ class Agents extends EventEmitter {
     if (m.state === 'attention') { s.busy = true; this.turn(s, 'attention'); }
     else if (m.state === 'busy') {
       if (s.state === 'attention') this.turn(s, 'approved');
-      else if (!s.busy) { s.busy = true; this.turn(s, 'thinking'); }
+      else if (m.cloud) { s.busy = true; this.turn(s, 'cloud'); } // a project thread at work in the cloud
+      else if (!s.busy || s.label === CLOUD) { s.busy = true; this.turn(s, 'thinking'); }
     } else if (s.busy) { s.busy = false; this.turn(s, 'done'); }
   }
   turn(s, kind, tool) {
@@ -116,6 +118,7 @@ class Agents extends EventEmitter {
       case 'thinking': this.set(s, 'thinking', 'Thinking'); break;
       case 'writing': this.set(s, 'working', 'Writing a reply'); break;
       case 'tool': this.set(s, 'working', toolLabel(String(tool || '').slice(0, 80))); break;
+      case 'cloud': this.set(s, 'working', CLOUD); break;
       case 'attention': this.set(s, 'attention', 'Needs your OK'); break;
       case 'approved': if (s.state === 'attention') { this.set(s, 'working', 'Working'); this.publish(); this.pulse('grateful', s); } break;
       case 'toolfail': this.set(s, 'working', 'Working'); this.publish(); this.pulse('oops', s); break;

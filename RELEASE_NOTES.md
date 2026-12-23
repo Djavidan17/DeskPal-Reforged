@@ -1,5 +1,9 @@
 DeskPal for Windows 10/11 (64-bit).
 
+New in 1.4.0:
+- **Reacts to Claude's project threads.** Those threads run in the cloud, so Claude Code on your PC never hears them. Now she gets to work while a thread shows **Working** in the Claude desktop app or on claude.ai (with the browser extension), says "Working in the cloud", and celebrates when it's done. Restart your browser once so the extension picks up the change.
+- Not reacting? Settings > Connect > **Show what she sees** lists the names in the Claude window; add the right one under `working` in `desktop-labels.json`.
+
 New in 1.3.0:
 - **Make your own pet.** Settings > Character > **Make your own pet…** (or right-click her > Characters). Drop in any picture: PNG, JPG, GIF, WebP or BMP. DeskPal cuts out a plain background, stands it on the floor and previews it walking around. Give it a name, say which way it faces, and optionally add frames for Walking, Thinking, Working, Needs you and Done (an animated GIF adds all its frames). Without walking frames it waddles.
 - Making a character from a folder of PNGs is still there, as **From a folder of PNGs…**.
