@@ -1,5 +1,9 @@
 DeskPal for Windows 10/11 (64-bit).
 
+New in 1.4.1:
+- Project threads, Stop and approval buttons are also recognised when the Claude app or claude.ai is in **Russian**.
+- **Show what she sees** now also lists short status words (up to three words), so a "Working" badge shows up there.
+
 New in 1.4.0:
 - **Reacts to Claude's project threads.** Those threads run in the cloud, so Claude Code on your PC never hears them. Now she gets to work while a thread shows **Working** in the Claude desktop app or on claude.ai (with the browser extension), says "Working in the cloud", and celebrates when it's done. Restart your browser once so the extension picks up the change.
 - Not reacting? Settings > Connect > **Show what she sees** lists the names in the Claude window; add the right one under `working` in `desktop-labels.json`.

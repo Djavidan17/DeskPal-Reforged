@@ -8,9 +8,13 @@ if (process.env.DESKPAL_DATA) app.setPath('userData', process.env.DESKPAL_DATA);
 const DATA = app.getPath('userData'), RES = app.isPackaged ? process.resourcesPath : path.join(__dirname, '..');
 const exe = n => n + (WIN ? '.exe' : '');
 const DESKTOP_LABELS = {
-  stop: ['Stop response', 'Stop generating', 'Stop Claude', 'Stop', 'Interrupt', 'Interrupt Claude'],
-  ask: ['Allow once', 'Always allow', 'Allow for this chat'],
-  working: ['Working', 'Working…', 'Working...', 'Claude is working', 'Claude is working…', 'Thread is working'],
+  // English first, then Russian. Each list can be extended in desktop-labels.json.
+  stop: ['Stop response', 'Stop generating', 'Stop Claude', 'Stop', 'Interrupt', 'Interrupt Claude',
+    'Остановить', 'Остановить ответ', 'Остановить генерацию', 'Остановить Claude', 'Прервать'],
+  ask: ['Allow once', 'Always allow', 'Allow for this chat',
+    'Разрешить один раз', 'Разрешить однократно', 'Всегда разрешать', 'Разрешить всегда', 'Разрешить для этого чата'],
+  working: ['Working', 'Working…', 'Working...', 'Claude is working', 'Claude is working…', 'Thread is working',
+    'Работает', 'Работает…', 'Работает...', 'В работе', 'Выполняется', 'Выполняется…', 'Claude работает', 'Claude работает…', 'Думает', 'Думает…'],
 };
 const BIN = app.isPackaged ? path.join(RES, 'bin') : path.join(RES, 'build/bin');
 const HOOK = path.join(DATA, 'bin', exe('deskpal-hook'));

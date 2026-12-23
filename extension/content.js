@@ -1,7 +1,7 @@
 // Combines the reply stream (page.js) with what is on screen (Stop and approval buttons), so a
 // change to either side of claude.ai does not leave the pet blind.
 (() => {
-  const STOP = /^stop\b.{0,20}$/i, ASK = /^(allow once|allow always|always allow|allow for this (chat|task)|allow)$/i, DENY = /^(deny|decline|don.t allow)$/i;
+  const STOP = /^(stop\b|остановить|прервать).{0,20}$/i, ASK = /^(allow once|allow always|always allow|allow for this (chat|task)|allow|разрешить( один раз| однократно| всегда| для этого чата)?|всегда разрешать)$/i, DENY = /^(deny|decline|don.t allow|отклонить|запретить|не разрешать)$/i;
   let streams = 0, busy = false, asking = false, end = 'done', quietSince = 0, domSince = 0, netSeen = 0, wrote = false, dead = false;
   const send = (kind, tool) => { if (dead) return; try { chrome.runtime.sendMessage({ kind, tool }).catch(() => {}); } catch { dead = true; clearInterval(timer); } };
   const seen = b => b.getClientRects().length > 0;
@@ -32,8 +32,8 @@
   addEventListener('pagehide', () => { send('closed'); if (cloud) send('cloud-closed'); });
   // Project threads run in the cloud, so no reply streams through this page: a visible "Working"
   // badge (a whole element with just that word, or that aria-label) is the sign one is at work.
-  const WORK = /^(working|claude is working|thread is working)(…|\.\.\.)?$/i;
-  const workX = "//*[not(*)][string-length(normalize-space(.)) < 24][starts-with(translate(normalize-space(.), 'WORKINGCLADE', 'workingclade'), 'working') or starts-with(translate(normalize-space(.), 'WORKINGCLADE', 'workingclade'), 'claude is working') or starts-with(translate(normalize-space(.), 'WORKINGCLADEHT', 'workingcladeht'), 'thread is working')]";
+  const WORK = /^(working|claude is working|thread is working|работает|в работе|выполняется|claude работает)(…|\.\.\.)?$/i;
+  const workX = "//*[not(*)][string-length(normalize-space(.)) < 24][starts-with(translate(normalize-space(.), 'WORKINGCLADEHTРВЫ', 'workingcladehtрвы'), 'working') or contains(translate(normalize-space(.), 'WORKINGCLADEHTРВЫ', 'workingcladehtрвы'), 'is working') or contains(translate(normalize-space(.), 'РВЫ', 'рвы'), 'работ') or starts-with(translate(normalize-space(.), 'РВЫ', 'рвы'), 'выполняется')]";
   function workShown() {
     for (const e of document.querySelectorAll('[aria-label]')) if (WORK.test(e.getAttribute('aria-label').trim()) && seen(e)) return true;
     const r = document.evaluate(workX, document.body || document.documentElement, null, XPathResult.ORDERED_NODE_SNAPSHOT_TYPE, null);

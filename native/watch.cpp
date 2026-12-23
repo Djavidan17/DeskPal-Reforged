@@ -54,7 +54,8 @@ static bool has(IUIAutomationElement *root, IUIAutomationCondition *c) {
   e->Release(); return true;
 }
 // For setting up desktop-labels.json: the names of buttons and small status elements (badges,
-// spinners) in the Claude windows. Text blocks are left out, so no chat text is printed.
+// spinners, one- to three-word labels) in the Claude windows. Longer text is left out, so chat
+// messages are not printed.
 static int listNames(IUIAutomation *ui) {
   SetConsoleOutputCP(CP_UTF8); std::vector<HWND> w; EnumWindows(each, (LPARAM)&w);
   if (w.empty()) { printf("No Claude window found. Open the Claude app and try again.\n"); return 1; }
@@ -67,8 +68,9 @@ static int listNames(IUIAutomation *ui) {
       for (int i = 0; i < n; i++) {
         IUIAutomationElement *e = nullptr; if (FAILED(a->GetElement(i, &e)) || !e) continue;
         CONTROLTYPEID t = 0; BSTR nm = nullptr, st = nullptr; e->get_CurrentControlType(&t); e->get_CurrentName(&nm); e->get_CurrentItemStatus(&st);
-        const char *kind = t == UIA_ButtonControlTypeId ? "button" : t == UIA_ProgressBarControlTypeId ? "progress" : t == UIA_ImageControlTypeId ? "image" : t == UIA_StatusBarControlTypeId ? "status" : (st && *st) ? "item" : nullptr;
-        size_t len = nm ? wcslen(nm) : 0;
+        size_t len = nm ? wcslen(nm) : 0; int words = 0; for (size_t c = 0; c < len; c++) if (!iswspace(nm[c]) && (!c || iswspace(nm[c - 1]))) words++;
+        const char *kind = t == UIA_ButtonControlTypeId ? "button" : t == UIA_ProgressBarControlTypeId ? "progress" : t == UIA_ImageControlTypeId ? "image" : t == UIA_StatusBarControlTypeId ? "status"
+          : (st && *st) ? "item" : (t == UIA_TextControlTypeId && words <= 3 && len <= 30) ? "text" : nullptr;
         if (kind && (len || (st && *st)) && len <= 40) {
           char u[256] = "", v[256] = ""; if (nm) WideCharToMultiByte(CP_UTF8, 0, nm, -1, u, sizeof u, 0, 0); if (st) WideCharToMultiByte(CP_UTF8, 0, st, -1, v, sizeof v, 0, 0);
           printf("%-8s %s%s%s\n", kind, u, *v ? "  [status: " : "", *v ? (strcat(v, "]"), v) : "");
