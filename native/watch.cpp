@@ -44,10 +44,17 @@ static IUIAutomationCondition *named(IUIAutomation *ui, const wchar_t *list, lon
   }
   if (!ctype || !names) return names;
   VARIANT t; t.vt = VT_I4; t.lVal = ctype; ui->CreatePropertyCondition(UIA_ControlTypePropertyId, t, &type);
-  if (names && type) ui->CreateAndCondition(type, names, &both);
+  if (type) ui->CreateAndCondition(type, names, &both);
   if (type) type->Release();
   names->Release();
   return both;
+}
+// The same, limited to what is on screen: the app keeps hidden copies of some controls and status
+// words around. A minimized window has nothing on screen, so it is searched without this.
+static IUIAutomationCondition *onScreen(IUIAutomation *ui, IUIAutomationCondition *c) {
+  IUIAutomationCondition *shown = nullptr, *both = nullptr; VARIANT f; f.vt = VT_BOOL; f.boolVal = VARIANT_FALSE;
+  if (!c || FAILED(ui->CreatePropertyCondition(UIA_IsOffscreenPropertyId, f, &shown)) || !shown) return c;
+  ui->CreateAndCondition(c, shown, &both); shown->Release(); return both ? both : c;
 }
 static bool has(IUIAutomationElement *root, IUIAutomationCondition *c) {
   IUIAutomationElement *e = nullptr; if (!c || FAILED(root->FindFirst(TreeScope_Descendants, c, &e)) || !e) return false;
@@ -67,13 +74,13 @@ static int listNames(IUIAutomation *ui) {
       a->get_Length(&n);
       for (int i = 0; i < n; i++) {
         IUIAutomationElement *e = nullptr; if (FAILED(a->GetElement(i, &e)) || !e) continue;
-        CONTROLTYPEID t = 0; BSTR nm = nullptr, st = nullptr; e->get_CurrentControlType(&t); e->get_CurrentName(&nm); e->get_CurrentItemStatus(&st);
+        CONTROLTYPEID t = 0; BSTR nm = nullptr, st = nullptr; BOOL off = FALSE; e->get_CurrentControlType(&t); e->get_CurrentName(&nm); e->get_CurrentItemStatus(&st); e->get_CurrentIsOffscreen(&off);
         size_t len = nm ? wcslen(nm) : 0; int words = 0; for (size_t c = 0; c < len; c++) if (!iswspace(nm[c]) && (!c || iswspace(nm[c - 1]))) words++;
         const char *kind = t == UIA_ButtonControlTypeId ? "button" : t == UIA_ProgressBarControlTypeId ? "progress" : t == UIA_ImageControlTypeId ? "image" : t == UIA_StatusBarControlTypeId ? "status"
           : (st && *st) ? "item" : (t == UIA_TextControlTypeId && words <= 3 && len <= 30) ? "text" : nullptr;
         if (kind && (len || (st && *st)) && len <= 40) {
           char u[256] = "", v[256] = ""; if (nm) WideCharToMultiByte(CP_UTF8, 0, nm, -1, u, sizeof u, 0, 0); if (st) WideCharToMultiByte(CP_UTF8, 0, st, -1, v, sizeof v, 0, 0);
-          printf("%-8s %s%s%s\n", kind, u, *v ? "  [status: " : "", *v ? (strcat(v, "]"), v) : "");
+          printf("%-8s %s%s%s%s\n", kind, u, *v ? "  [status: " : "", *v ? (strcat(v, "]"), v) : "", off ? "  (hidden)" : "");
         }
         SysFreeString(nm); SysFreeString(st); e->Release();
       }
@@ -107,6 +114,7 @@ int wmain(int argc, wchar_t **argv) {
   IUIAutomationCondition *stop = named(ui, argv[2], UIA_ButtonControlTypeId), *ask = named(ui, argv[3], UIA_ButtonControlTypeId);
   IUIAutomationCondition *work = argc >= 5 && *argv[4] ? named(ui, argv[4], 0) : nullptr;
   if (!stop || !ask) { printf("{\"error\":\"uia\"}\n"); return 3; }
+  IUIAutomationCondition *stopV = onScreen(ui, stop), *askV = onScreen(ui, ask), *workV = onScreen(ui, work);
   std::string last; DWORD beat = 0; bool meUp = elevated(GetCurrentProcessId());
   for (;;) {
     DWORD t0 = GetTickCount(); std::vector<HWND> w; EnumWindows(each, (LPARAM)&w);
@@ -114,8 +122,9 @@ int wmain(int argc, wchar_t **argv) {
     for (HWND h : w) {
       DWORD pid; GetWindowThreadProcessId(h, &pid); if (!meUp && elevated(pid)) { blocked = true; continue; }
       IUIAutomationElement *root = nullptr; if (FAILED(ui->ElementFromHandle(h, &root)) || !root) continue;
-      if (has(root, ask)) { st = "attention"; at = h; cloud = false; } else if (has(root, stop)) { st = "busy"; at = h; cloud = false; }
-      else if (strcmp(st, "busy") && has(root, work)) { st = "busy"; at = h; cloud = true; }
+      bool all = IsIconic(h);
+      if (has(root, all ? ask : askV)) { st = "attention"; at = h; cloud = false; } else if (has(root, all ? stop : stopV)) { st = "busy"; at = h; cloud = false; }
+      else if (strcmp(st, "busy") && has(root, all ? work : workV)) { st = "busy"; at = h; cloud = true; }
       root->Release(); if (!strcmp(st, "attention")) break;
     }
     char b[220]; snprintf(b, sizeof b, "{\"present\":%s,\"state\":\"%s\",\"cloud\":%s,\"blocked\":%s,\"hwnd\":%llu}", w.empty() ? "false" : "true", st, cloud ? "true" : "false", blocked ? "true" : "false", (unsigned long long)(ULONG_PTR)at);

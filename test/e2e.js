@@ -65,6 +65,7 @@ const x = (...a) => execFileSync('xdotool', a.map(String), { env });
     console.log('  project thread at work in the cloud (Working badge)');
     await page.evaluate(() => { u.innerHTML = '<p>Working</p><div><span>Working…</span></div>'; }); await until(async () => await bubble() === 'Working in the cloud', 'bubble: Working in the cloud'); await is('working');
     await page.evaluate(() => { u.innerHTML = '<span>Done</span>'; }); await is('celebrating', 9000);
+    await page.evaluate(() => { u.innerHTML = '<span style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">Working</span><span hidden>Working</span>'; }); await zz(3000); ok(await bubble() !== 'Working in the cloud', 'hidden and screen-reader-only Working is ignored');
     await page.evaluate(() => { u.innerHTML = '<span>Работает…</span>'; }); await until(async () => await bubble() === 'Working in the cloud', 'Russian badge: Работает'); await page.evaluate(() => { u.innerHTML = ''; }); await is('celebrating', 9000);
     const evil = await page.request.post(`http://127.0.0.1:${port}/chat`, { data: {}, headers: { origin: 'https://evil.example' } }); ok(evil.status() === 403, 'other websites are refused');
     await page.close(); await until(() => app.evaluate(() => ![...T.agents.sessions.keys()].some(k => k.startsWith('chat:'))), 'closing the tab ends the session'); await ctx.close();

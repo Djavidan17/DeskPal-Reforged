@@ -154,7 +154,7 @@ test('characters: a folder with a pack.json, and export to .zip and back', async
 const { Updater, newer } = require('../src/updater'), http = require('http'), crypto = require('crypto');
 test('updates: version order', () => { for (const [a, b, w] of [['1.2.0', '1.1.0', true], ['v1.10.0', '1.9.9', true], ['1.1.0', '1.1.0', false], ['1.0.9', '1.1.0', false], ['2.0.0', '1.99.99', true], ['junk', '1.0.0', false]]) assert.equal(newer(a, b), w, a + ' ' + b); });
 test('updates: check, download, verify, and every way it can go wrong', async () => {
-  const exe = crypto.randomBytes(300000), zip = crypto.randomBytes(1000), sha = b => 'sha256:' + crypto.createHash('sha256').update(b).digest('hex'); let rel = 200, repo = 200, tag = 'v1.2.0', digest = sha(exe), hits = 0;
+  const exe = crypto.randomBytes(300000), zip = crypto.randomBytes(1000), sha = b => 'sha256:' + crypto.createHash('sha256').update(b).digest('hex'); let rel = 200, repo = 200, tag = 'v1.2.0', digest = sha(exe), hits = 0, web = false;
   const srv = http.createServer((q, r) => {
     const base = `http://127.0.0.1:${srv.address().port}`; if (q.headers['user-agent'] !== 'DeskPal') { r.writeHead(400); return r.end(); }
     if (q.url === '/repos/me/app/releases/latest') { r.writeHead(rel, { 'content-type': 'application/json' }); return r.end(rel === 200 ? JSON.stringify({ tag_name: tag, body: 'New things', assets: [{ name: 'DeskPal-Setup.exe', size: exe.length, digest, browser_download_url: base + '/dl/setup' }, { name: 'DeskPal-Portable-Windows.zip', size: zip.length, browser_download_url: base + '/dl/zip' }] }) : '{}'); }
@@ -162,10 +162,12 @@ test('updates: check, download, verify, and every way it can go wrong', async ()
     if (q.url === '/dl/setup') { hits++; r.writeHead(302, { location: '/storage/setup' }); return r.end(); }
     if (q.url === '/storage/setup') { r.writeHead(200, { 'content-length': exe.length }); return r.end(exe); }
     if (q.url === '/dl/zip') { r.writeHead(200); return r.end(zip); }
+    if (q.url === '/me/app/releases/latest') { r.writeHead(web ? 302 : 429, web ? { location: base + '/me/app/releases/tag/v1.2.5' } : {}); return r.end(); }
+    if (q.url === '/me/app/releases/download/v1.2.5/DeskPal-Setup.exe') { r.writeHead(200, { 'content-length': exe.length }); return r.end(exe); }
     r.writeHead(404); r.end();
   });
   await new Promise(r => srv.listen(0, '127.0.0.1', r)); const api = `http://127.0.0.1:${srv.address().port}`, dir = tmpd() + '/updates';
-  const up = (kind = 'installed', current = '1.1.0') => new Updater({ current, dir, kind, api, repo: 'me/app' });
+  const up = (kind = 'installed', current = '1.1.0') => new Updater({ current, dir, kind, api, web: api, repo: 'me/app' });
   try {
     let u = up(), seen = []; u.on('change', s => seen.push(s.status)); const s = await u.check();
     assert.equal(s.status, 'ready', s.error); assert.equal(s.version, '1.2.0'); assert.equal(s.notes, 'New things'); assert(fs.readFileSync(s.file).equals(exe)); assert.deepEqual([...new Set(seen)], ['checking', 'downloading', 'ready']);
@@ -176,7 +178,9 @@ test('updates: check, download, verify, and every way it can go wrong', async ()
     digest = sha(Buffer.from('something else')); const bad = await up().check(); assert.equal(bad.status, 'error'); assert.match(bad.error, /damaged/); assert.deepEqual(fs.readdirSync(dir), [], 'a damaged download is not kept');
     digest = undefined; assert.equal((await up().check()).status, 'ready', 'releases without a digest are checked by size');
     rel = 404; assert.match((await up().check()).note, /No releases yet/); repo = 404; assert.match((await up().check()).error, /cannot find/);
-    rel = 403; assert.match((await up().check()).error, /limiting/); rel = 200; tag = 'v1.3.0'; digest = sha(exe);
+    rel = 403; assert.match((await up().check()).error, /limiting/);
+    web = true; const w = await up().check(); assert.equal(w.status, 'ready', w.error); assert.equal(w.version, '1.2.5'); assert(fs.readFileSync(w.file).equals(exe), 'rate-limited: falls back to the release page');
+    assert.equal((await up('installed', '1.2.5').check()).status, 'latest'); web = false; rel = 200; tag = 'v1.3.0'; digest = sha(exe);
     const off = new Updater({ current: '1.1.0', dir, kind: 'installed', api: 'http://127.0.0.1:1', repo: 'me/app' }); assert.match((await off.check()).error, /internet/);
     const two = up(); const [x, y] = await Promise.all([two.check(), two.check()]); assert.equal(x, y); assert.equal(x.version, '1.3.0');
   } finally { srv.close(); }

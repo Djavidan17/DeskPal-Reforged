@@ -25,7 +25,7 @@ try {
   let cloud = false;
   while (Date.now() - t0 < 22000) { const a = await anim(); if (seen.at(-1) !== a) seen.push(a); const c = await hub("document.getElementById('deskS').textContent"); if (/Connected/.test(c)) card = c; if (await pet("document.querySelector('#b.on')?.textContent || ''") === 'Working in the cloud') cloud = true; await zz(80); }
   console.log('     ', seen.join(' > ')); fake.kill(); ok(card, 'settings show the desktop app as connected'); for (const a of ['thinking', 'attention', 'grateful', 'celebrating']) ok(seen.includes(a), 'desktop app: ' + a);
-  ok(cloud, 'desktop app: a project thread showing Working'); ok(seen.lastIndexOf('celebrating') > seen.lastIndexOf('working'), 'desktop app: celebrates when the thread is done');
+  ok(seen.indexOf('thinking') >= 0 && seen.indexOf('thinking') < seen.indexOf('working'), 'desktop app: a hidden Working badge is ignored'); ok(cloud, 'desktop app: a project thread showing Working'); ok(seen.lastIndexOf('celebrating') > seen.lastIndexOf('working'), 'desktop app: celebrates when the thread is done');
 
   console.log('Claude Code'); await hub("document.getElementById('codeB').click()"); await until(() => hub("/^Connected/.test(document.getElementById('codeS').textContent)"), 'connects');
   const hooks = JSON.parse(fs.readFileSync(cfg)).hooks, hook = (e, o = {}) => { const h = hooks[e][0].hooks[0], t = Date.now(), r = spawnSync(h.command, h.args, { input: JSON.stringify({ session_id: 's', hook_event_name: e, cwd: 'C:\\work\\my-site', ...o }) }); assert.equal(r.status, 0); assert.equal(String(r.stdout), ''); console.log(`      ${e} hook took ${Date.now() - t} ms`); };
