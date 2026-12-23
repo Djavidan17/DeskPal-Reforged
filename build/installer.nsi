@@ -1,5 +1,6 @@
 Unicode true
 !include MUI2.nsh
+!include FileFunc.nsh
 Name "DeskPal"
 OutFile "${OUT}"
 InstallDir "$LOCALAPPDATA\Programs\DeskPal"
@@ -27,6 +28,12 @@ Section
   WriteRegStr HKCU "${UN}" "UninstallString" '"$INSTDIR\Uninstall DeskPal.exe"'
   WriteRegDWORD HKCU "${UN}" "NoModify" 1
   WriteRegDWORD HKCU "${UN}" "NoRepair" 1
+  ; DeskPal's own updater runs this silently with /RELAUNCH, so start her again afterwards
+  ${GetParameters} $R0
+  ClearErrors
+  ${GetOptions} $R0 "/RELAUNCH" $R1
+  IfErrors +2
+  Exec '"$INSTDIR\DeskPal.exe"'
 SectionEnd
 Section Uninstall
   nsExec::Exec 'taskkill /F /IM DeskPal.exe'

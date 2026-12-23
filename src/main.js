@@ -1,7 +1,7 @@
 const { app, BrowserWindow, Tray, Menu, screen, ipcMain, shell, nativeImage, dialog } = require('electron');
 const fs = require('fs'), path = require('path'), net = require('net'), http = require('http'), os = require('os');
 const { spawn, execFileSync } = require('child_process');
-const { Agents } = require('./agents'); const CS = require('./claude-settings'); const Packs = require('./packs');
+const { Agents } = require('./agents'); const CS = require('./claude-settings'); const Packs = require('./packs'); const { Updater, PORTABLE_PS1 } = require('./updater');
 
 const WIN = process.platform === 'win32', PORT = +process.env.DESKPAL_PORT || 47655;
 if (process.env.DESKPAL_DATA) app.setPath('userData', process.env.DESKPAL_DATA);
@@ -16,7 +16,7 @@ else if (!app.requestSingleInstanceLock()) app.exit(0);
 else start();
 
 function start() {
-  const DEFAULTS = { size: 1, wander: true, bubbles: true, follow: false, fade: true, desktop: true, energy: true, pack: 'opus55', welcomed: false, x: null };
+  const DEFAULTS = { size: 1, wander: true, bubbles: true, follow: false, fade: true, desktop: true, energy: true, pack: '', welcomed: false, x: null, autoUpdate: true };
   const cfgFile = path.join(DATA, 'settings.json');
   let cfg = { ...DEFAULTS }; try { cfg = { ...DEFAULTS, ...JSON.parse(fs.readFileSync(cfgFile, 'utf8')) }; } catch {}
   const save = () => { fs.mkdirSync(DATA, { recursive: true }); fs.writeFileSync(cfgFile + '.tmp', JSON.stringify(cfg, null, 2)); fs.renameSync(cfgFile + '.tmp', cfgFile); };
@@ -24,7 +24,7 @@ function start() {
   app.setAppUserModelId('app.deskpal');
 
   // ---- characters ----
-  const PACKS = path.join(DATA, 'packs'), packs = () => Packs.list(PACKS);
+  const PACKS = path.join(DATA, 'packs'), packs = () => Packs.list(PACKS), hasPack = () => packs().length > 0; // DeskPal ships with no character
   async function addCharacter(parent, folder) { // a pack as .zip/.rar, or a folder: Lev-style with pack.json, or just pictures
     const opt = folder ? { title: 'Make a character from a folder of pictures', buttonLabel: 'Use this folder', properties: ['openDirectory'] }
       : { title: 'Add a character', buttonLabel: 'Add', properties: ['openFile'], filters: [{ name: 'Character pack', extensions: ['zip', 'rar'] }] };
@@ -32,7 +32,7 @@ function start() {
     const p = await Packs.add(PACKS, r.filePaths[0]); set('pack', p.id); hiddenByUser = false; show(); return p;
   }
   async function exportCharacter(parent) {
-    const p = packs().find(q => q.id === cfg.pack) || packs()[0];
+    const p = packs().find(q => q.id === cfg.pack) || packs()[0]; if (!p) throw Error('There is no character to export yet.');
     const r = await dialog.showSaveDialog(parent, { title: 'Export character', defaultPath: path.join(app.getPath('desktop'), p.name.replace(/[\\/:*?"<>|]/g, '') + '.zip'), filters: [{ name: 'Character pack', extensions: ['zip'] }] });
     if (r.canceled || !r.filePath) return null; Packs.exportZip(PACKS, p.id, r.filePath); shell.showItemInFolder(r.filePath); return { name: p.name, file: r.filePath };
   }
@@ -50,7 +50,7 @@ function start() {
     pet.webContents.on('render-process-gone', () => { if (!quitting) { pet.destroy(); createPet(); } });
     pet.loadFile(path.join(__dirname, 'pet.html'));
   }
-  const show = () => { if (!pet || pet.isDestroyed()) return; faded = false; send('fade', false); if (!hiddenByUser && !pet.isVisible()) pet.showInactive(); };
+  const show = () => { if (!pet || pet.isDestroyed() || !hasPack()) return; faded = false; send('fade', false); if (!hiddenByUser && !pet.isVisible()) pet.showInactive(); };
   const setHidden = h => { hiddenByUser = h; if (h) pet.hide(); else show(); buildTray(); };
   let dragging = false, over = false;
   setInterval(() => { // tells the pet where the mouse is, so clicks beside her pass through to other windows
@@ -60,7 +60,7 @@ function start() {
   }, 40);
   let dragTimer;
   const fromPet = e => pet && e.sender === pet.webContents, fromHub = e => hub && !hub.isDestroyed() && e.sender === hub.webContents;
-  ipcMain.handle('pet:init', e => fromPet(e) && { ...Packs.load(PACKS, cfg.pack), cfg, displays: areas(), tired: isTired() });
+  ipcMain.handle('pet:init', e => fromPet(e) && { ...(Packs.load(PACKS, cfg.pack) || { pack: null, img: {} }), cfg, displays: areas(), tired: isTired() });
   ipcMain.on('pet:ready', e => { if (!fromPet(e)) return; show(); const t = agents.top(); send('agent', t ? { state: t.state, label: t.label, project: t.project } : { state: 'idle' }); });
   ipcMain.on('pet:move', (e, r) => { if (fromPet(e) && [r.x, r.y, r.w, r.h].every(Number.isFinite)) { pet.setBounds({ x: Math.round(r.x), y: Math.round(r.y), width: Math.round(r.w), height: Math.round(r.h) }); } });
   ipcMain.on('pet:hit', (e, on) => { if (fromPet(e)) pet.setIgnoreMouseEvents(!on); });
@@ -150,8 +150,26 @@ function start() {
     const to = path.join(DATA, 'browser-extension'); fs.cpSync(path.join(RES, 'extension'), to, { recursive: true }); return to;
   }
 
+  // ---- updates from the repository's GitHub releases ----
+  const { Notification } = require('electron');
+  const UPDATABLE = (WIN && app.isPackaged) || !!process.env.DESKPAL_UPDATE_API;
+  const KIND = fs.existsSync(path.join(path.dirname(process.execPath), 'Uninstall DeskPal.exe')) ? 'installed' : 'portable';
+  const updater = new Updater({ current: app.getVersion(), dir: path.join(DATA, 'updates'), kind: KIND, ...(process.env.DESKPAL_UPDATE_API ? { api: process.env.DESKPAL_UPDATE_API } : {}) });
+  let told = null;
+  updater.on('change', s => { hubState(); buildTray(); if (s.status === 'ready' && told !== s.version && Notification.isSupported()) { told = s.version; const n = new Notification({ title: `DeskPal ${s.version} is ready`, body: 'Restart to update: right-click her, or open Settings.', icon: path.join(__dirname, 'icon.png') }); n.on('click', () => openHub('settings')); n.show(); } });
+  const autoCheck = () => { if (UPDATABLE && cfg.autoUpdate && !quitting) updater.check(); };
+  setTimeout(autoCheck, 20000); setInterval(autoCheck, 4 * 3600e3);
+  function installUpdate() {
+    const s = updater.state; if (!UPDATABLE || s.status !== 'ready' || !fs.existsSync(s.file)) return;
+    if (KIND === 'installed') spawn(s.file, ['/S', '/RELAUNCH'], { detached: true, stdio: 'ignore' }).on('error', () => {}).unref(); // the installer closes DeskPal, updates it in place and starts it again
+    else { const ps = path.join(path.dirname(s.file), 'apply.ps1'); fs.writeFileSync(ps, PORTABLE_PS1);
+      spawn('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', ps, '-Wait', String(process.pid), '-Zip', s.file, '-Dest', path.dirname(process.execPath), '-Work', path.join(os.tmpdir(), 'deskpal-update')], { detached: true, stdio: 'ignore', windowsHide: true }).on('error', () => {}).unref(); }
+    app.quit();
+  }
+  const updState = () => { const { file, ...s } = updater.state; return { ...s, enabled: UPDATABLE, kind: KIND }; };
+
   // ---- welcome / settings window ----
-  const state = () => ({ cfg, platform: process.platform, version: app.getVersion(), code: CS.status(), codeSeen: agents.lastCode, ext: Date.now() - extSeen < 45000, portError, desk, usage, packs: packs().map(({ id, name, added }) => ({ id, name, added })), model: agents.lastModel, login: app.getLoginItemSettings().openAtLogin });
+  const state = () => ({ cfg, platform: process.platform, version: app.getVersion(), code: CS.status(), codeSeen: agents.lastCode, ext: Date.now() - extSeen < 45000, portError, desk, usage, packs: packs().map(({ id, name, added }) => ({ id, name, added })), model: agents.lastModel, update: updState(), login: app.getLoginItemSettings().openAtLogin });
   function hubState() { if (hub && !hub.isDestroyed()) hub.webContents.send('state', state()); }
   function openHub(page) {
     if (hub && !hub.isDestroyed()) { hub.show(); hub.focus(); hub.webContents.send('page', page); return; }
@@ -169,11 +187,13 @@ function start() {
         case 'extension': { const d = extensionDir(); require('electron').clipboard.writeText(d); shell.openPath(d); return { dir: d }; }
         case 'addPack': { const p = await addCharacter(hub, v === 'folder'); return { state: state(), added: p }; }
         case 'exportPack': return { state: state(), exported: await exportCharacter(hub) };
-        case 'removePack': Packs.remove(PACKS, String(v)); set('pack', cfg.pack === v && !packs().some(p => p.id === v) ? DEFAULTS.pack : cfg.pack); break;
+        case 'removePack': Packs.remove(PACKS, String(v)); set('pack', cfg.pack === v && !packs().some(p => p.id === v) ? (packs()[0] || { id: '' }).id : cfg.pack); break;
         case 'packs': fs.mkdirSync(PACKS, { recursive: true }); shell.openPath(PACKS); break;
         case 'set': if (v && v.key in DEFAULTS && typeof v.value === typeof DEFAULTS[v.key]) set(v.key, v.value); break;
         case 'login': app.setLoginItemSettings({ openAtLogin: !!v }); break;
         case 'demo': if (/^[a-z_]+$/.test(v)) demo(v); break;
+        case 'updateCheck': if (UPDATABLE) await updater.check(); break;
+        case 'updateInstall': installUpdate(); break;
         case 'done': cfg.welcomed = true; save(); hub.close(); return;
       }
     } catch (err) { return { error: err.message, state: state() }; }
@@ -183,14 +203,16 @@ function start() {
   function set(k, v) {
     if (k === 'size') v = Math.min(2.5, Math.max(0.5, v));
     cfg[k] = v; save(); send('cfg', cfg);
-    if (k === 'pack') pet.webContents.reload(); if (k === 'desktop') v ? watchDesktop() : stopWatch(); if (k === 'energy') send('tired', isTired());
+    if (k === 'pack') { if (!hasPack()) pet.hide(); pet.webContents.reload(); } if (k === 'desktop') v ? watchDesktop() : stopWatch(); if (k === 'energy') send('tired', isTired()); if (k === 'autoUpdate' && v) autoCheck();
     buildTray(); hubState();
   }
 
   function menu() {
     const chk = (label, k) => ({ label, type: 'checkbox', checked: cfg[k], click: () => set(k, !cfg[k]) });
+    const u = updater.state;
     return Menu.buildFromTemplate([
-      { label: hiddenByUser ? 'Show her' : 'Hide her', click: () => setHidden(!hiddenByUser) },
+      ...(u.status === 'ready' ? [{ label: `Restart to update to ${u.version}`, click: installUpdate }, { type: 'separator' }] : []),
+      hasPack() ? { label: hiddenByUser ? 'Show her' : 'Hide her', click: () => setHidden(!hiddenByUser) } : { label: 'Add a character…', click: () => openHub('settings') },
       { label: 'Play surprise', click: () => { hiddenByUser = false; show(); send('pulse', { name: 'rare_surprise' }); } },
       { type: 'separator' }, chk('Walk around', 'wander'), chk('Speech bubbles', 'bubbles'),
       { label: 'Size', submenu: [['Small', .75], ['Normal', 1], ['Large', 1.4], ['Huge', 1.9]].map(([label, v]) => ({ label, type: 'radio', checked: cfg.size === v, click: () => set('size', v) })) },
@@ -204,11 +226,11 @@ function start() {
   app.on('window-all-closed', () => {}); app.on('before-quit', () => { quitting = true; if (watcher) watcher.stdin.end(); if (!WIN) try { fs.unlinkSync(PIPE); } catch {} });
   app.whenReady().then(() => {
     createPet();
-    tray = new Tray(nativeImage.createFromPath(path.join(__dirname, 'icon.png')).resize({ width: WIN ? 32 : 22 })); tray.setToolTip('DeskPal'); buildTray(); tray.on('click', () => hiddenByUser || faded ? setHidden(false) : openHub('connect'));
+    tray = new Tray(nativeImage.createFromPath(path.join(__dirname, 'icon.png')).resize({ width: WIN ? 32 : 22 })); tray.setToolTip('DeskPal'); buildTray(); tray.on('click', () => !hasPack() ? openHub('settings') : hiddenByUser || faded ? setHidden(false) : openHub('connect'));
     for (const ev of ['display-added', 'display-removed', 'display-metrics-changed']) screen.on(ev, () => send('displays', areas()));
     if (CS.status().connected) try { installHook(); } catch {}
     try { if (fs.existsSync(path.join(DATA, 'browser-extension'))) extensionDir(); } catch {}
-    watchDesktop(); if (!cfg.welcomed) openHub('connect');
+    watchDesktop(); if (!cfg.welcomed) openHub('connect'); else if (!hasPack()) openHub('settings');
   });
-  if (process.env.DESKPAL_TEST) global.T = { agents, cfg: () => cfg, state, pet: () => pet, openHub, send, jumped: () => jumped, jump, onUsage, waiters: () => waiters.length, menu };
+  if (process.env.DESKPAL_TEST) global.T = { agents, cfg: () => cfg, state, pet: () => pet, openHub, send, jumped: () => jumped, jump, onUsage, waiters: () => waiters.length, menu, updater };
 }

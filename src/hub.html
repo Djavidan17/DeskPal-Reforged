@@ -14,7 +14,8 @@ label.row{cursor:pointer;padding:9px 0}label.row+label.row{border-top:1px solid 
 .try{display:flex;flex-wrap:wrap;gap:7px;margin-top:12px}.try button{padding:6px 13px}#err{color:var(--bad);margin-top:14px;user-select:text}[hidden]{display:none!important}
 footer{position:fixed;inset:auto 0 0;background:var(--bg);border-top:1px solid var(--line);padding:12px 28px;display:flex;justify-content:flex-end}
 </style>
-<main><nav role="tablist"><button role="tab" data-p="connect">Connect Claude</button><button role="tab" data-p="settings">Settings</button></nav>
+<main><div class="card row" id="noPack" hidden style="margin:0 0 18px;border-color:var(--acc)"><div><h2>No character yet</h2><p>DeskPal comes without one. Add a character pack (.zip or .rar), or make one from your own pictures.</p></div><button id="addB2">Add character…</button></div>
+<nav role="tablist"><button role="tab" data-p="connect">Connect Claude</button><button role="tab" data-p="settings">Settings</button></nav>
 <section id="connect"><h1>Connect Claude</h1><p>She reacts when Claude thinks, works, needs you and finishes. Everything stays on this computer.</p>
 <div class="card row"><div><h2>Claude Code</h2><div class="st" id="codeS"></div></div><button id="codeB"></button></div>
 <div class="card"><div class="row"><div><h2>Claude chat in your browser</h2><div class="st" id="extS"></div></div><button id="extB">Set up</button></div>
@@ -29,5 +30,7 @@ footer{position:fixed;inset:auto 0 0;background:var(--bg);border-top:1px solid v
 <label class="row"><div><h2>Follow me between screens</h2><p>Moves to the monitor your mouse is on.</p></div><input type="checkbox" data-k="follow"></label>
 <label class="row"><div><h2>Leave when Claude Code closes</h2><p>Fades out after the last session ends, unless Claude chat is open.</p></div><input type="checkbox" data-k="fade"></label>
 <label class="row"><div><h2>Start with the computer</h2></div><input type="checkbox" id="login"></label></div>
+<div class="card" id="updC"><div class="row"><div><h2>Updates</h2><div class="st" id="updS" role="status"></div></div><button id="updB"></button></div>
+<div id="updM"><label class="row"><div><p>Check for new versions and download them in the background</p></div><input type="checkbox" data-k="autoUpdate" aria-label="Check and download updates automatically"></label></div></div>
 <div class="card row"><div><h2>Energy</h2><p id="useS"></p></div><button id="useB"></button></div></section>
 <div id="err" role="alert"></div></main><footer><button id="done">Done</button></footer><script src="hub.js"></script></html>

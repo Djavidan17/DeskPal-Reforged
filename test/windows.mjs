@@ -15,7 +15,10 @@ const cfg = path.join(os.homedir(), '.claude', 'settings.json'); fs.mkdirSync(pa
 const dir = path.join(process.env.LOCALAPPDATA, 'Programs', 'DeskPal');
 try {
   console.log('Installer'); const r = spawnSync(path.join(out, 'DeskPal-Setup.exe'), ['/S']); ok(r.status === 0 && fs.existsSync(dir + '\\DeskPal.exe'), 'installs without admin prompts');
-  const { pet, hub } = await open(dir + '\\DeskPal.exe'); await until(() => pet('!!window.engine'), 'pet loads'); await pet('engine.setWander(false); engine.rand = () => .5; 1');
+  console.log('Characters (DeskPal ships with none)'); const P = path.join(process.env.APPDATA, 'DeskPal', 'packs'), ri = spawnSync(dir + '\\DeskPal.exe', ['-e', `require(process.resourcesPath + '/app.asar/src/packs.js').add(${JSON.stringify(P)}, ${JSON.stringify(tools + '\\character.zip')}).then(p => console.log(p.name))`], { env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' } });
+  console.log('     ', String(ri.stdout).trim(), String(ri.stderr).trim().slice(0, 300)); ok(ri.status === 0, 'packaged app imports a character zip');
+  const { pet, hub } = await open(dir + '\\DeskPal.exe');
+  ok(await hub("[...document.getElementById('pack').options].some(o => o.value === 'test-character')"), 'it is offered in Settings'); await until(() => pet('!!window.engine'), 'pet loads'); await pet('engine.setWander(false); engine.rand = () => .5; 1');
   const anim = () => pet('engine.anim'), is = (a, t) => until(async () => (await anim()) === a, 'plays ' + a, t); await is('idle'); await zz(1500); shot('1-start');
 
   console.log('Claude desktop app (stand-in window, real Windows accessibility)'); const fake = spawn(path.join(tools, 'claude.exe')); const seen = [], t0 = Date.now(); let card = '';
@@ -26,8 +29,6 @@ try {
   const hooks = JSON.parse(fs.readFileSync(cfg)).hooks, hook = (e, o = {}) => { const h = hooks[e][0].hooks[0], t = Date.now(), r = spawnSync(h.command, h.args, { input: JSON.stringify({ session_id: 's', hook_event_name: e, cwd: 'C:\\work\\my-site', ...o }) }); assert.equal(r.status, 0); assert.equal(String(r.stdout), ''); console.log(`      ${e} hook took ${Date.now() - t} ms`); };
   hook('UserPromptSubmit'); await is('thinking'); hook('PreToolUse', { tool_name: 'Edit', tool_use_id: '1', tool_input: { file_path: 'C:\\work\\app.js' } }); await is('working'); await zz(500); shot('2-working');
   hook('PermissionRequest', { tool_name: 'Edit' }); await is('attention'); await zz(500); shot('3-needs-you'); hook('PostToolUse', { tool_name: 'Edit', tool_use_id: '1' }); await is('grateful'); hook('Stop'); await is('celebrating'); await zz(300); shot('4-done'); await is('idle');
-  console.log('Characters'); if (fs.existsSync(tools + '\\character.zip')) { const P = path.join(process.env.APPDATA, 'DeskPal', 'packs'), r = spawnSync(dir + '\\DeskPal.exe', ['-e', `require(process.resourcesPath + '/app.asar/src/packs.js').add(${JSON.stringify(P)}, ${JSON.stringify(tools + '\\character.zip')}).then(p => console.log(p.name))`], { env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' } }); console.log('     ', String(r.stdout).trim(), String(r.stderr).trim().slice(0, 300)); ok(r.status === 0, 'packaged app imports a character zip');
-    await hub("document.getElementById('pack').value; api.hub('refresh').then(r => draw(r.state))"); ok(await hub("[...document.getElementById('pack').options].some(o => o.value === 'test-character')"), 'it is offered in Settings'); }
   await pet("engine.startClimb('left', engine.display()); 1"); await is('climb'); await zz(1500); shot('5-climbing');
   kill(); await zz(1500); const t = Date.now(); hook('Stop'); ok(Date.now() - t < 1500, 'hook is quick when the pet is closed');
 
